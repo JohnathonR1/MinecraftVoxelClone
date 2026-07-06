@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="16.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Everything\CodeProjects\Minecraft\build4\CMakeFiles\09de13a614526b1aba191a519981d18f\generate.stamp.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{0AC2CC86-CE34-3140-8F2A-6D24C54DA3AD}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

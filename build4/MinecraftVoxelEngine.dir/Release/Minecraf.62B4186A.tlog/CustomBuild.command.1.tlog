@@ -1,0 +1,10 @@
+^C:\EVERYTHING\CODEPROJECTS\MINECRAFT\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Everything/CodeProjects/Minecraft -BC:/Everything/CodeProjects/Minecraft/build4 --check-stamp-file C:/Everything/CodeProjects/Minecraft/build4/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

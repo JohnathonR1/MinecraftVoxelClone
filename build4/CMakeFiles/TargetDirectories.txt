@@ -1,0 +1,3 @@
+C:/Everything/CodeProjects/Minecraft/build4/CMakeFiles/MinecraftVoxelEngine.dir
+C:/Everything/CodeProjects/Minecraft/build4/CMakeFiles/ALL_BUILD.dir
+C:/Everything/CodeProjects/Minecraft/build4/CMakeFiles/ZERO_CHECK.dir
