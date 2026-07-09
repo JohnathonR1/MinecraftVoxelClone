@@ -189,6 +189,14 @@ public:
     void renderHealthBar(float currentHealth, float maxHealth);
 
     /**
+     * @brief Render a simple death/respawn prompt overlay.
+     *
+     * Draws a centered translucent panel and a blocky "R" cue to indicate
+     * the player is dead and can press R to respawn.
+     */
+    void renderDeathPrompt();
+
+    /**
      * @brief Render statistics overlay in the top-left corner of the screen.
      *
      * Displays three values:
