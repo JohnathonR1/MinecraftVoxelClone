@@ -3,8 +3,8 @@
 // =============================================================================
 // Purpose: Implementation of the minimal hostile mob — detection + pursuit.
 //
-// This is a V1 validation entity. It does NOT include combat, damage,
-// pathfinding, spawning, or any gameplay systems.
+// This is a V1 validation entity. It includes a minimal contact damage request
+// stub, but does NOT include full combat, health, pathfinding, or spawning.
 //
 // Behavior:
 //   - Idle: stand still when player is outside detection radius
@@ -18,16 +18,55 @@
 #include <glm/glm.hpp>
 
 // =============================================================================
+// Collision Helpers
+// =============================================================================
+
+static bool hostileMobBodyIsClear(const World& world,
+                                  const glm::vec3& feetPosition,
+                                  const glm::vec3& halfExtents)
+{
+    constexpr float BODY_HEIGHT = 1.0f;
+    constexpr float AABB_MAX_EPSILON = 0.0001f;
+
+    int minBX = static_cast<int>(std::floor(feetPosition.x - halfExtents.x));
+    int maxBX = static_cast<int>(std::floor(feetPosition.x + halfExtents.x - AABB_MAX_EPSILON));
+    int minBZ = static_cast<int>(std::floor(feetPosition.z - halfExtents.z));
+    int maxBZ = static_cast<int>(std::floor(feetPosition.z + halfExtents.z - AABB_MAX_EPSILON));
+    int minBY = static_cast<int>(std::floor(feetPosition.y));
+    int maxBY = static_cast<int>(std::floor(feetPosition.y + BODY_HEIGHT - AABB_MAX_EPSILON));
+
+    for (int by = minBY; by <= maxBY; ++by)
+    {
+        for (int bx = minBX; bx <= maxBX; ++bx)
+        {
+            for (int bz = minBZ; bz <= maxBZ; ++bz)
+            {
+                if (world.isBlockSolidAt(bx, by, bz))
+                {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+// =============================================================================
 // Constructor
 // =============================================================================
 
 HostileMob::HostileMob(const glm::vec3& position,
                        float detectionRadius,
                        float chaseSpeed)
-    : Entity(EntityType::HostileMob, position, glm::vec3(0.4f, 0.4f, 0.4f))
+    : Entity(EntityType::HostileMob, position, glm::vec3(0.5f, 0.5f, 0.5f))
     , m_detectionRadius(detectionRadius)
     , m_chaseSpeed(chaseSpeed)
+    , m_contactDamage(1.0f)
+    , m_damageCooldown(1.0f)
+    , m_damageCooldownRemaining(0.0f)
     , m_isChasing(false)
+    , m_inContactRange(false)
 {
 }
 
@@ -37,82 +76,64 @@ HostileMob::HostileMob(const glm::vec3& position,
 
 void HostileMob::update(float deltaTime, const EntityUpdateContext& ctx)
 {
+    constexpr float CONTACT_RANGE = 0.8f;
+    constexpr float CONTACT_RANGE_SQ = CONTACT_RANGE * CONTACT_RANGE;
+
     // Compute horizontal distance to player (ignore Y for detection)
     glm::vec3 toPlayer = ctx.playerPosition - m_position;
     float distSq = toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z;
     float radiusSq = m_detectionRadius * m_detectionRadius;
+    m_inContactRange = distSq <= CONTACT_RANGE_SQ;
+
+    if (m_damageCooldownRemaining > 0.0f)
+    {
+        m_damageCooldownRemaining -= deltaTime;
+        if (m_damageCooldownRemaining < 0.0f)
+        {
+            m_damageCooldownRemaining = 0.0f;
+        }
+    }
+
+    if (m_inContactRange &&
+        m_damageCooldownRemaining <= 0.0f &&
+        ctx.playerDamageAccumulator != nullptr)
+    {
+        *ctx.playerDamageAccumulator += m_contactDamage;
+        m_damageCooldownRemaining = m_damageCooldown;
+    }
 
     if (distSq <= radiusSq)
     {
         // === CHASE STATE ===
         m_isChasing = true;
 
-        // Move toward player on XZ plane only (no vertical pursuit)
-        glm::vec3 direction = glm::normalize(glm::vec3(toPlayer.x, 0.0f, toPlayer.z));
-        glm::vec3 newPos = m_position + direction * m_chaseSpeed * deltaTime;
-
-        // =====================================================================
-        // AABB Footprint Collision Check
-        // =====================================================================
-        // Before applying movement, check if the mob's body volume at the new
-        // position would overlap any solid block. If so, cancel movement.
-        //
-        // The mob is a cube with halfExtents (0.4, 0.4, 0.4) — 0.8 units wide.
-        // We check two Y levels:
-        //   - feetY  = floor(m_position.y)       — block at the mob's feet
-        //   - midY   = floor(m_position.y + 0.4)  — block at mid-body
-        //
-        // The ground block is at m_position.y - 1, which is NEVER queried.
-        // This ensures the mob can stand on solid ground without being blocked.
-        //
-        // At each Y level, we iterate the XZ footprint of the mob's AABB
-        // (minBX..maxBX, minBZ..maxBZ) and check isBlockSolidAt().
-        // If ANY block in the footprint is solid, movement is cancelled.
-        // =====================================================================
-        bool blocked = false;
-        if (ctx.world)
+        if (!m_inContactRange)
         {
-            int minBX = static_cast<int>(std::floor(newPos.x - m_halfExtents.x));
-            int maxBX = static_cast<int>(std::floor(newPos.x + m_halfExtents.x));
-            int minBZ = static_cast<int>(std::floor(newPos.z - m_halfExtents.z));
-            int maxBZ = static_cast<int>(std::floor(newPos.z + m_halfExtents.z));
+            // Move toward player on XZ plane only (no vertical pursuit).
+            // The distance check above prevents normalizing a zero-length or
+            // near-zero vector when the mob reaches contact range.
+            glm::vec3 direction = glm::normalize(glm::vec3(toPlayer.x, 0.0f, toPlayer.z));
+            glm::vec3 xzCandidate = m_position + direction * m_chaseSpeed * deltaTime;
 
-            // Use current grounded Y for collision samples (never query below feet)
-            int feetY = static_cast<int>(std::floor(m_position.y));
-            int midY  = static_cast<int>(std::floor(m_position.y + m_halfExtents.y));
-
-            for (int by : {feetY, midY})
+            if (ctx.world)
             {
-                for (int bx = minBX; bx <= maxBX && !blocked; ++bx)
+                int candidateBlockX = static_cast<int>(std::floor(xzCandidate.x));
+                int candidateBlockZ = static_cast<int>(std::floor(xzCandidate.z));
+                int candidateSurfaceY = ctx.world->getHighestSolidBlockAt(candidateBlockX, candidateBlockZ);
+
+                if (candidateSurfaceY > MIN_WORLD_Y - 1 &&
+                    static_cast<float>(candidateSurfaceY) <= m_position.y)
                 {
-                    for (int bz = minBZ; bz <= maxBZ && !blocked; ++bz)
+                    glm::vec3 candidateFeetPosition(
+                        xzCandidate.x,
+                        static_cast<float>(candidateSurfaceY),
+                        xzCandidate.z);
+
+                    if (hostileMobBodyIsClear(*ctx.world, candidateFeetPosition, m_halfExtents))
                     {
-                        if (ctx.world->isBlockSolidAt(bx, by, bz))
-                        {
-                            blocked = true;
-                        }
+                        m_position = candidateFeetPosition;
                     }
                 }
-            }
-        }
-
-        if (!blocked)
-        {
-            m_position.x = newPos.x;
-            m_position.z = newPos.z;
-        }
-        // If blocked, XZ movement is cancelled. Y is still updated below.
-
-        // Ground-snap: keep feet on terrain surface (runs regardless of
-        // whether XZ movement was blocked — mob stays grounded).
-        if (ctx.world)
-        {
-            int bx = static_cast<int>(std::floor(m_position.x));
-            int bz = static_cast<int>(std::floor(m_position.z));
-            int surfaceY = ctx.world->getHighestSolidBlockAt(bx, bz);
-            if (surfaceY > MIN_WORLD_Y - 1)
-            {
-                m_position.y = static_cast<float>(surfaceY);
             }
         }
     }

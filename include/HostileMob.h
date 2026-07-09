@@ -14,7 +14,7 @@
 //   - Ground-snap: follow terrain surface via world queries
 //
 // NOT included (by design):
-//   - Combat, damage, health, attacks
+//   - Full combat, health, attacks
 //   - Pathfinding, obstacle avoidance, navmesh
 //   - Spawning, despawning, day/night logic
 //   - Animations, sounds, loot
@@ -57,6 +57,15 @@ public:
     void update(float deltaTime, const EntityUpdateContext& ctx) override;
 
     /**
+     * @brief Check whether the mob is close enough to the player to count as contact.
+     *
+     * This is a V1.2 "would attack" signal only. It does not apply damage.
+     *
+     * @return true if the mob is currently in contact range.
+     */
+    bool isInContactRange() const { return m_inContactRange; }
+
+    /**
      * @brief Get the render position (same as entity position — feet on surface).
      *
      * @return glm::vec3 Render position.
@@ -66,5 +75,9 @@ public:
 private:
     float m_detectionRadius;  ///< Player detection range in blocks
     float m_chaseSpeed;       ///< Movement speed when chasing (units/sec)
+    float m_contactDamage;    ///< Damage requested when contact cooldown is ready
+    float m_damageCooldown;   ///< Seconds between contact damage requests
+    float m_damageCooldownRemaining;  ///< Time until contact damage can be requested again
     bool  m_isChasing;        ///< Current state: idle (false) or chase (true)
+    bool  m_inContactRange;   ///< True when close enough to the player to "would attack"
 };

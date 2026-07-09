@@ -43,8 +43,9 @@ class World;
 // =============================================================================
 struct EntityUpdateContext
 {
-    glm::vec3 playerPosition = glm::vec3(0.0f);
-    World*    world          = nullptr;
+    glm::vec3 playerPosition          = glm::vec3(0.0f);
+    World*    world                   = nullptr;
+    float*    playerDamageAccumulator = nullptr;
 };
 
 /**

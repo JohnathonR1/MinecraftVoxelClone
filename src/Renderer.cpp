@@ -566,10 +566,10 @@ void Renderer::renderEntity(const glm::vec3& position, const glm::vec3& color)
     glUseProgram(m_overlayShader);
 
     // --- Set up the Model matrix ---
-    // Translate the unit cube to the entity position.
-    // The ghost block VAO is a unit cube centered at the origin,
-    // so we translate directly to the entity's center position.
-    glm::mat4 model = glm::translate(glm::mat4(1.0f), position);
+    // Entity positions are bottom-center. The shared cube mesh spans 0..1 on
+    // each axis, so offset X/Z by half a block to match the entity contract.
+    glm::vec3 renderPosition = position + glm::vec3(-0.5f, 0.0f, -0.5f);
+    glm::mat4 model = glm::translate(glm::mat4(1.0f), renderPosition);
     glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uModel"), 1, GL_FALSE, &model[0][0]);
     glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uView"), 1, GL_FALSE, &m_lastView[0][0]);
     glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uProjection"), 1, GL_FALSE, &m_lastProjection[0][0]);
@@ -1354,6 +1354,116 @@ void Renderer::renderFPS(int fps, int loadedChunks, int renderedChunks)
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
     glDisable(GL_BLEND);
+}
+
+
+// =============================================================================
+// Health Bar Overlay
+// =============================================================================
+
+void Renderer::renderHealthBar(float currentHealth, float maxHealth)
+{
+    if (m_overlayShader == 0)
+    {
+        return;
+    }
+
+    // --- Save current OpenGL state ---
+    GLboolean depthTestEnabled = glIsEnabled(GL_DEPTH_TEST);
+    GLboolean cullFaceEnabled = glIsEnabled(GL_CULL_FACE);
+    if (depthTestEnabled) glDisable(GL_DEPTH_TEST);
+    if (cullFaceEnabled) glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // --- Build a UI projection that keeps geometry aspect-correct ---
+    int fbWidth, fbHeight;
+    m_window->getFramebufferSize(fbWidth, fbHeight);
+    float aspect = (fbHeight > 0) ? static_cast<float>(fbWidth) / static_cast<float>(fbHeight) : 1.0f;
+    glm::mat4 uiProjection = glm::ortho(-aspect, aspect, -1.0f, 1.0f, -1.0f, 1.0f);
+
+    // --- Clamp health ratio to a safe 0..1 range ---
+    float healthRatio = 0.0f;
+    if (maxHealth > 0.0f)
+    {
+        healthRatio = glm::clamp(currentHealth / maxHealth, 0.0f, 1.0f);
+    }
+
+    // --- Simple top-left health bar layout ---
+    // The UI projection spans [-aspect, aspect], so the true left edge is
+    // -aspect rather than -1.0. Anchor with a small margin from that edge.
+    constexpr float BAR_LEFT_MARGIN = 0.03f;
+    constexpr float BAR_TOP         = 0.72f;
+    constexpr float BAR_WIDTH       = 0.34f;
+    constexpr float BAR_HEIGHT      = 0.03f;
+    constexpr float BORDER_PAD      = 0.004f;
+    const float BAR_LEFT = -aspect + BAR_LEFT_MARGIN;
+
+    glm::mat4 identity(1.0f);
+    glUseProgram(m_overlayShader);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uModel"), 1, GL_FALSE, &identity[0][0]);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uView"), 1, GL_FALSE, &identity[0][0]);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uProjection"), 1, GL_FALSE, &uiProjection[0][0]);
+
+    auto drawRect = [&](float left, float top, float right, float bottom, const glm::vec4& color)
+    {
+        float verts[] = {
+            left,  bottom, 0.0f,
+            right, bottom, 0.0f,
+            right, top,    0.0f,
+            left,  bottom, 0.0f,
+            right, top,    0.0f,
+            left,  top,    0.0f
+        };
+
+        unsigned int vao, vbo;
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &vbo);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+        glEnableVertexAttribArray(0);
+
+        glUniform4f(glGetUniformLocation(m_overlayShader, "uColor"), color.r, color.g, color.b, color.a);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        glDeleteBuffers(1, &vbo);
+        glDeleteVertexArrays(1, &vao);
+    };
+
+    // Background bar
+    drawRect(
+        BAR_LEFT,
+        BAR_TOP,
+        BAR_LEFT + BAR_WIDTH,
+        BAR_TOP - BAR_HEIGHT,
+        glm::vec4(0.15f, 0.15f, 0.15f, 0.75f)
+    );
+
+    // Filled health portion
+    float fillRight = BAR_LEFT + BAR_WIDTH * healthRatio;
+    if (fillRight > BAR_LEFT + BORDER_PAD)
+    {
+        drawRect(
+            BAR_LEFT + BORDER_PAD,
+            BAR_TOP - BORDER_PAD,
+            fillRight - BORDER_PAD,
+            BAR_TOP - BAR_HEIGHT + BORDER_PAD,
+            glm::vec4(0.2f, 0.8f, 0.2f, 0.95f)
+        );
+    }
+
+    // --- Restore OpenGL state ---
+    if (depthTestEnabled) glEnable(GL_DEPTH_TEST);
+    if (cullFaceEnabled) glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+
+    // Match the existing renderer pattern so later world rendering remains safe.
+    if (m_shader != nullptr)
+    {
+        m_shader->use();
+    }
 }
 
 

@@ -86,7 +86,7 @@
 // Window configuration
 constexpr int   WINDOW_WIDTH  = 1280;   ///< Initial window width in pixels
 constexpr int   WINDOW_HEIGHT = 720;    ///< Initial window height in pixels
-constexpr const char* WINDOW_TITLE  = "Milestone 14 - Vegetation Step 1 (Trees)";
+constexpr const char* WINDOW_TITLE  = "Minecraft Voxel Engine - Phase 5: Hostile Mob Survival Stub";
 
 // Camera configuration
 constexpr float MOUSE_SENSITIVITY = 0.1f;    ///< Mouse sensitivity (degrees/pixel)
@@ -267,6 +267,101 @@ static glm::vec3 findSafeSpawnPosition(const World& world, float spawnX, float s
               << spawnX << ", " << spawnY << ", " << spawnZ << ")" << std::endl;
 
     return glm::vec3(spawnX, spawnY, spawnZ);
+}
+
+/**
+ * @brief Check whether a HostileMob feet position is clear of solid blocks.
+ *
+ * The mob's spawn position is treated as its feet / surface contact point.
+ * We validate the body volume above that point, but we intentionally do not
+ * query the block directly below the feet so a solid ground block is allowed.
+ *
+ * @param world         Reference to the World for block queries.
+ * @param feetPosition   Candidate feet position for the mob.
+ * @return true if the candidate position does not overlap any solid block.
+ */
+static bool hostileMobSpawnIsClear(const World& world, const glm::vec3& feetPosition)
+{
+    constexpr float MOB_HALF_WIDTH = 0.5f;
+    constexpr float MOB_BODY_HEIGHT = 1.0f;
+    constexpr float AABB_MAX_EPSILON = 0.0001f;
+
+    int minBX = static_cast<int>(std::floor(feetPosition.x - MOB_HALF_WIDTH));
+    int maxBX = static_cast<int>(std::floor(feetPosition.x + MOB_HALF_WIDTH - AABB_MAX_EPSILON));
+    int minBZ = static_cast<int>(std::floor(feetPosition.z - MOB_HALF_WIDTH));
+    int maxBZ = static_cast<int>(std::floor(feetPosition.z + MOB_HALF_WIDTH - AABB_MAX_EPSILON));
+    int minBY = static_cast<int>(std::floor(feetPosition.y));
+    int maxBY = static_cast<int>(std::floor(feetPosition.y + MOB_BODY_HEIGHT - AABB_MAX_EPSILON));
+
+    for (int by = minBY; by <= maxBY; ++by)
+    {
+        for (int bx = minBX; bx <= maxBX; ++bx)
+        {
+            for (int bz = minBZ; bz <= maxBZ; ++bz)
+            {
+                if (world.isBlockSolidAt(bx, by, bz))
+                {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+/**
+ * @brief Find a safe HostileMob spawn position near the intended location.
+ *
+ * The search begins at the requested point and expands outward in small
+ * offsets until a clear location is found. If none is found, the mob is not
+ * spawned.
+ *
+ * @param world            Reference to the World for block queries.
+ * @param intendedSpawn    Initial intended feet position.
+ * @param outSpawnPosition  [out] Safe feet position if one is found.
+ * @return true if a safe position was found.
+ */
+static bool findSafeHostileMobSpawnPosition(const World& world,
+                                            const glm::vec3& intendedSpawn,
+                                            glm::vec3& outSpawnPosition)
+{
+    constexpr int SEARCH_RADIUS = 4;
+
+    for (int radius = 0; radius <= SEARCH_RADIUS; ++radius)
+    {
+        for (int dx = -radius; dx <= radius; ++dx)
+        {
+            for (int dz = -radius; dz <= radius; ++dz)
+            {
+                if (std::max(std::abs(dx), std::abs(dz)) != radius)
+                {
+                    continue;
+                }
+
+                float candidateX = intendedSpawn.x + static_cast<float>(dx);
+                float candidateZ = intendedSpawn.z + static_cast<float>(dz);
+
+                int blockX = static_cast<int>(std::floor(candidateX));
+                int blockZ = static_cast<int>(std::floor(candidateZ));
+                int surfaceY = world.getHighestSolidBlockAt(blockX, blockZ);
+
+                if (surfaceY <= MIN_WORLD_Y - 1)
+                {
+                    continue;
+                }
+
+                glm::vec3 candidateSpawn(candidateX, static_cast<float>(surfaceY), candidateZ);
+                if (hostileMobSpawnIsClear(world, candidateSpawn))
+                {
+                    outSpawnPosition = candidateSpawn;
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
 }
 
 // =============================================================================
@@ -785,18 +880,36 @@ int main()
     // no spawning. Provides update/render hooks for future entity systems.
     EntityManager entityManager(world, &renderer);
 
+    // Temporary combat-stub health. This is not persisted and has no death flow yet.
+    const float maxPlayerHealth = 20.0f;
+    float playerHealth = 20.0f;
+    bool playerDown = false;
+    bool playerDead = false;
+    float playerDamageThisFrame = 0.0f;
+    entityManager.setPlayerDamageAccumulator(&playerDamageThisFrame);
+
     // Spawn a HostileMob near the player for detection + pursuit validation.
     // V1 capabilities only: idle when player is far, chase when player is close.
-    // Renders as a green cube. No combat, damage, or pathfinding.
+    // Renders as a green cube. No full combat, health system, or pathfinding.
     //
     // NOTE: Entities are NOT persisted. This mob is manually spawned every run.
     //       On world reload, the mob respawns at the same offset from the
     //       player's saved position. Entity persistence is not implemented.
     {
-        glm::vec3 mobSpawn = playerFeet + glm::vec3(5.0f, 0.0f, 0.0f);
-        entityManager.addEntity(std::make_unique<HostileMob>(mobSpawn, 10.0f, 3.0f));
-        std::cout << "[ENTITY] Spawned HostileMob (detection=10, speed=3) at ("
-                  << mobSpawn.x << ", " << mobSpawn.y << ", " << mobSpawn.z << ")" << std::endl;
+        glm::vec3 intendedMobSpawn = playerFeet + glm::vec3(5.0f, 0.0f, 0.0f);
+        glm::vec3 mobSpawn;
+        if (findSafeHostileMobSpawnPosition(world, intendedMobSpawn, mobSpawn))
+        {
+            entityManager.addEntity(std::make_unique<HostileMob>(mobSpawn, 10.0f, 3.0f));
+            std::cout << "[ENTITY] Spawned HostileMob (detection=10, speed=3) at ("
+                      << mobSpawn.x << ", " << mobSpawn.y << ", " << mobSpawn.z << ")" << std::endl;
+        }
+        else
+        {
+            std::cout << "[ENTITY] Warning: no safe HostileMob spawn position found near ("
+                      << intendedMobSpawn.x << ", " << intendedMobSpawn.y << ", "
+                      << intendedMobSpawn.z << "); skipping spawn." << std::endl;
+        }
     }
 
     // =========================================================================
@@ -935,33 +1048,33 @@ int main()
         // Process WASD keyboard movement for XZ-plane movement.
         // Vertical movement is handled by gravity and jumping.
         // GLFW key codes: W=87, A=65, S=83, D=68
-        if (inputManager.isKeyPressed(87))  // W
+        if (!playerDead && inputManager.isKeyPressed(87))  // W
         {
             playerController.processKeyboard(CameraMovement::FORWARD, deltaTime);
         }
-        if (inputManager.isKeyPressed(83))  // S
+        if (!playerDead && inputManager.isKeyPressed(83))  // S
         {
             playerController.processKeyboard(CameraMovement::BACKWARD, deltaTime);
         }
-        if (inputManager.isKeyPressed(65))  // A
+        if (!playerDead && inputManager.isKeyPressed(65))  // A
         {
             playerController.processKeyboard(CameraMovement::LEFT, deltaTime);
         }
-        if (inputManager.isKeyPressed(68))  // D
+        if (!playerDead && inputManager.isKeyPressed(68))  // D
         {
             playerController.processKeyboard(CameraMovement::RIGHT, deltaTime);
         }
 
         // --- 4b. Jump ---
         // Space triggers a jump (only when grounded).
-        if (inputManager.isKeyJustPressed(GLFW_KEY_SPACE))
+        if (!playerDead && inputManager.isKeyJustPressed(GLFW_KEY_SPACE))
         {
             playerController.jump();
         }
 
         // --- 4c. Mouse Look ---
         // Process mouse look (only when cursor is captured)
-        if (inputManager.isCursorCaptured())
+        if (!playerDead && inputManager.isCursorCaptured())
         {
             glm::vec2 mouseDelta = inputManager.getMouseDelta();
 
@@ -999,7 +1112,10 @@ int main()
         // mouse look updates the camera orientation (so movement direction
         // is correct), but BEFORE block interaction (so the camera position
         // is correct for raycasting).
-        playerController.update(deltaTime);
+        if (!playerDead)
+        {
+            playerController.update(deltaTime);
+        }
 
         // =====================================================================
         // PHASE 5: Chunk Streaming
@@ -1026,8 +1142,42 @@ int main()
         // Update all entities (mob AI, physics, etc.) after chunk streaming
         // but before game logic and rendering.
         // First, propagate the player's current position to the entity system.
+        playerDamageThisFrame = 0.0f;
         entityManager.setPlayerPosition(playerController.getFeetPosition());
         entityManager.updateEntities(deltaTime);
+
+        if (!playerDead && !playerDown && playerDamageThisFrame > 0.0f)
+        {
+            float previousHealth = playerHealth;
+            playerHealth -= playerDamageThisFrame;
+            if (playerHealth < 0.0f)
+            {
+                playerHealth = 0.0f;
+            }
+
+            std::cout << "[PLAYER DAMAGE] took " << playerDamageThisFrame
+                      << " damage, health = " << playerHealth
+                      << "/" << maxPlayerHealth << std::endl;
+
+            if (previousHealth > 0.0f && playerHealth == 0.0f)
+            {
+                std::cout << "[PLAYER DOWN] health reached 0" << std::endl;
+                playerDead = true;
+                playerDown = true;
+            }
+        }
+        else if (playerDead)
+        {
+            if (inputManager.isKeyJustPressed(GLFW_KEY_R))
+            {
+                glm::vec3 respawnPlayerFeet = findSafeSpawnPosition(world, spawnX, spawnZ);
+                playerController.resetForRespawn(respawnPlayerFeet);
+                playerHealth = maxPlayerHealth;
+                playerDead = false;
+                playerDown = false;
+                std::cout << "[PLAYER RESPAWN] respawned with 20/20 health" << std::endl;
+            }
+        }
 
         // =====================================================================
         // PHASE 6: Game Logic (Block Interaction + Selection)
@@ -1357,6 +1507,9 @@ int main()
 
         // --- Render crosshair overlay ---
         renderer.renderCrosshair();
+
+        // --- Render health bar overlay ---
+        renderer.renderHealthBar(playerHealth, maxPlayerHealth);
 
         // --- Render hotbar UI ---
         renderer.renderHotbar(hotbar.data(), selectedSlot, breakRatio);

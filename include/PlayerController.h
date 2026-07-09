@@ -127,6 +127,16 @@ public:
      */
     void jump();
 
+    /**
+     * @brief Reset player physics and camera state for respawn/teleport.
+     *
+     * Moves the player to a new feet position and clears transient physics
+     * state so the next update starts cleanly.
+     *
+     * @param feetPosition New player feet position.
+     */
+    void resetForRespawn(const glm::vec3& feetPosition);
+
     // =========================================================================
     // Getters
     // =========================================================================

@@ -178,6 +178,17 @@ public:
     void renderHotbar(const HotbarSlot* hotbar, int selectedSlot, float breakProgress = 0.0f);
 
     /**
+     * @brief Render a simple health bar overlay.
+     *
+     * Draws a background bar and a filled portion representing current health.
+     * Rendered in screen-space using the overlay shader.
+     *
+     * @param currentHealth Current player health value.
+     * @param maxHealth     Maximum player health value.
+     */
+    void renderHealthBar(float currentHealth, float maxHealth);
+
+    /**
      * @brief Render statistics overlay in the top-left corner of the screen.
      *
      * Displays three values:

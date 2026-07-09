@@ -112,6 +112,19 @@ void PlayerController::jump()
     }
 }
 
+void PlayerController::resetForRespawn(const glm::vec3& feetPosition)
+{
+    // Reset all transient physics state so the player respawns cleanly.
+    m_velocity = glm::vec3(0.0f, 0.0f, 0.0f);
+    m_moveInput = glm::vec3(0.0f, 0.0f, 0.0f);
+    m_grounded = false;
+    m_bobTimer = 0.0f;
+    m_visualBobOffset = glm::vec3(0.0f, 0.0f, 0.0f);
+
+    // The camera stores the eye position, so offset by eye height.
+    m_camera.setPosition(feetPosition + glm::vec3(0.0f, m_eyeHeight, 0.0f));
+}
+
 void PlayerController::update(float deltaTime)
 {
     // =========================================================================

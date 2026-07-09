@@ -112,6 +112,16 @@ public:
     void setPlayerPosition(const glm::vec3& pos) { m_playerPosition = pos; }
 
     /**
+     * @brief Set the optional per-frame player damage accumulator.
+     *
+     * EntityManager only passes this pointer through EntityUpdateContext.
+     * It does not interpret damage or modify player health.
+     *
+     * @param accumulator Pointer to a caller-owned per-frame damage total.
+     */
+    void setPlayerDamageAccumulator(float* accumulator) { m_playerDamageAccumulator = accumulator; }
+
+    /**
      * @brief Update all entities for one frame.
      *
      * Builds an EntityUpdateContext with player position and world reference,
@@ -147,6 +157,7 @@ private:
     // =========================================================================
 
     glm::vec3 m_playerPosition = glm::vec3(0.0f);  ///< Player position (set by main.cpp each frame)
+    float* m_playerDamageAccumulator = nullptr;  ///< Optional per-frame damage sink (owned by caller)
 
     // =========================================================================
     // Entity Storage

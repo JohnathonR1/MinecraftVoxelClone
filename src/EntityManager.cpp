@@ -63,6 +63,7 @@ void EntityManager::updateEntities(float deltaTime)
     EntityUpdateContext ctx;
     ctx.playerPosition = m_playerPosition;
     ctx.world = &m_world;
+    ctx.playerDamageAccumulator = m_playerDamageAccumulator;
 
     // Iterate all entities and call their update method.
     // Each entity reads what it needs from ctx (or ignores it).
