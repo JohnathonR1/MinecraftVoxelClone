@@ -1,8 +1,5 @@
 # Generated build trees
-
-/build/
-/build2/
-/build4/
+/build*/
 
 # Generated runtime saves
 
