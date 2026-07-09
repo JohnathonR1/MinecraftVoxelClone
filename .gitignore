@@ -1,0 +1,31 @@
+# Generated build trees
+
+/build/
+/build2/
+/build4/
+
+# Generated runtime saves
+
+/saves/
+
+# Common native build artifacts
+
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.idb
+*.tlog
+*.recipe
+*.lastbuildstate
+*.log
+
+# Visual Studio / CMake generated metadata
+
+*.vcxproj.user
+*.vcxproj.filters.user
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
