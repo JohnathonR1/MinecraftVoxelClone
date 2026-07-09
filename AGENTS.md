@@ -29,6 +29,7 @@ This is a Minecraft-inspired voxel game project. The goal is to build the game s
 - Add comments only where they make confusing logic easier to understand.
 - Do not introduce unnecessary dependencies.
 - Run the existing build/test/start command after changes when possible.
+- Comment code so that a beginner could understand it
 
 ## Task workflow
 
@@ -38,3 +39,7 @@ For each task:
 3. Make the smallest complete change.
 4. Run or explain the correct test/build command.
 5. Summarize the result.
+
+
+## Response structure
+- Explain what you're doing in detail and why you're doing it. Explain how the code actually works like I am a beginner programmer/dev.
