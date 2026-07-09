@@ -198,7 +198,7 @@ Rules:
 ## HostileMob v1.3 — Combat Stub
 
 * [x] Player health stub exists in `main.cpp`
-* [x] Player starts with 20 health
+* [x] Player starts with 5 health for temporary combat/death testing
 * [x] HostileMob requests contact damage through `EntityUpdateContext`
 * [x] EntityManager stays generic and only forwards the damage accumulator
 * [x] HostileMob does not directly modify player health
@@ -212,11 +212,16 @@ Rules:
 * [x] Further damage application is ignored while dead
 * [x] Movement, jump, and mouse-look updates are blocked while dead
 * [x] Pressing `R` while dead respawns the player
-* [x] Respawn restores health to 20/20
+* [x] Respawn restores health to 5/5 while the temporary testing value is active
 * [x] Respawn uses the existing safe spawn helper
 * [x] `PlayerController::resetForRespawn()` resets camera/player position and clears velocity, movement input, grounded state, and bob state
 * [x] Health HUD refills after respawn because `playerHealth` is reset
-* [ ] No death screen, menu, animation, sound, particles, item loss, health persistence, armor, hunger, mob health, pathfinding, spawning system, or entity persistence yet
+* [x] Death/Respawn HUD Prompt v1 is implemented
+* [x] Prompt appears only when `playerDead == true`
+* [x] Prompt disappears after pressing `R` to respawn
+* [x] Renderer draws a simple semi-transparent dark panel with a blocky 5x7 red `R`
+* [x] The `R` is centered inside the panel and fully contained by the panel
+* [ ] No full text system, menu, animation, sound, particles, item loss, health persistence, armor, hunger, mob health, pathfinding, spawning system, or entity persistence yet
 
 ---
 
@@ -353,8 +358,9 @@ When the early survival loop is playable:
 
 * Full inventory, item drops, crafting, health, and damage systems are not implemented yet.
 * Player health is currently a temporary local stub and does not persist.
-* Death/respawn feedback is console-only.
-* Respawn key prompt is not displayed on-screen yet.
+* Player health is temporarily set to 5 for faster combat/death testing and should be restored or reviewed later.
+* Death/respawn feedback includes a simple symbolic HUD prompt rather than real text.
+* The respawn prompt is still minimal and not a full death screen.
 * Health UI is a simple bar, not hearts.
 * HostileMob still has no health, pathfinding, spawning system, or persistence.
 * HostileMob is still dumb and gets blocked by walls/placed blocks rather than navigating around them.

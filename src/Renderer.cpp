@@ -1468,6 +1468,132 @@ void Renderer::renderHealthBar(float currentHealth, float maxHealth)
 
 
 // =============================================================================
+// Death / Respawn Prompt Overlay
+// =============================================================================
+
+void Renderer::renderDeathPrompt()
+{
+    if (m_overlayShader == 0)
+    {
+        return;
+    }
+
+    // --- Save current OpenGL state ---
+    GLboolean depthTestEnabled = glIsEnabled(GL_DEPTH_TEST);
+    GLboolean cullFaceEnabled = glIsEnabled(GL_CULL_FACE);
+    if (depthTestEnabled) glDisable(GL_DEPTH_TEST);
+    if (cullFaceEnabled) glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    int fbWidth, fbHeight;
+    m_window->getFramebufferSize(fbWidth, fbHeight);
+    float aspect = (fbHeight > 0) ? static_cast<float>(fbWidth) / static_cast<float>(fbHeight) : 1.0f;
+    glm::mat4 uiProjection = glm::ortho(-aspect, aspect, -1.0f, 1.0f, -1.0f, 1.0f);
+    glm::mat4 identity(1.0f);
+
+    glUseProgram(m_overlayShader);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uModel"), 1, GL_FALSE, &identity[0][0]);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uView"), 1, GL_FALSE, &identity[0][0]);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uProjection"), 1, GL_FALSE, &uiProjection[0][0]);
+
+    auto drawRect = [&](float left, float top, float right, float bottom, const glm::vec4& color)
+    {
+        float verts[] = {
+            left,  bottom, 0.0f,
+            right, bottom, 0.0f,
+            right, top,    0.0f,
+            left,  bottom, 0.0f,
+            right, top,    0.0f,
+            left,  top,    0.0f
+        };
+
+        unsigned int vao, vbo;
+        glGenVertexArrays(1, &vao);
+        glGenBuffers(1, &vbo);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
+        glEnableVertexAttribArray(0);
+
+        glUniform4f(glGetUniformLocation(m_overlayShader, "uColor"), color.r, color.g, color.b, color.a);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        glDeleteBuffers(1, &vbo);
+        glDeleteVertexArrays(1, &vao);
+    };
+
+    // Readable 5x7 block glyph for a capital R.
+    // We use a grid of small quads so the shape stays legible without a text system.
+    constexpr const char* R_GLYPH[7] = {
+        "11110",
+        "10001",
+        "10001",
+        "11110",
+        "10100",
+        "10010",
+        "10001"
+    };
+
+    constexpr int GLYPH_COLS = 5;
+    constexpr int GLYPH_ROWS = 7;
+    constexpr float CELL_H = 0.026f;
+    const float CELL_W = CELL_H * aspect;  // keep cells visually square on widescreen
+    constexpr float CELL_GAP = 0.005f;
+
+    const float glyphWidth  = GLYPH_COLS * CELL_W + (GLYPH_COLS - 1) * CELL_GAP;
+    const float glyphHeight = GLYPH_ROWS * CELL_H + (GLYPH_ROWS - 1) * CELL_GAP;
+    constexpr float PANEL_PAD_X = 0.06f;
+    constexpr float PANEL_PAD_Y = 0.04f;
+    constexpr float PANEL_CENTER_Y = 0.19f;
+
+    const float panelLeft   = -glyphWidth * 0.5f - PANEL_PAD_X;
+    const float panelRight  =  glyphWidth * 0.5f + PANEL_PAD_X;
+    const float panelTop    =  PANEL_CENTER_Y + glyphHeight * 0.5f + PANEL_PAD_Y;
+    const float panelBottom =  PANEL_CENTER_Y - glyphHeight * 0.5f - PANEL_PAD_Y;
+
+    // Background panel sized from the glyph dimensions so the R fits cleanly.
+    drawRect(panelLeft, panelTop, panelRight, panelBottom, glm::vec4(0.05f, 0.05f, 0.05f, 0.72f));
+
+    const float glyphLeft = -glyphWidth * 0.5f;
+    const float glyphTop  =  PANEL_CENTER_Y + glyphHeight * 0.5f;
+
+    for (int row = 0; row < GLYPH_ROWS; ++row)
+    {
+        for (int col = 0; col < GLYPH_COLS; ++col)
+        {
+            if (R_GLYPH[row][col] != '1')
+            {
+                continue;
+            }
+
+            float left = glyphLeft + col * (CELL_W + CELL_GAP);
+            float top = glyphTop - row * (CELL_H + CELL_GAP);
+            drawRect(
+                left,
+                top,
+                left + CELL_W,
+                top - CELL_H,
+                glm::vec4(0.92f, 0.20f, 0.20f, 0.98f)
+            );
+        }
+    }
+
+
+    // Restore OpenGL state.
+    if (depthTestEnabled) glEnable(GL_DEPTH_TEST);
+    if (cullFaceEnabled) glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+
+    if (m_shader != nullptr)
+    {
+        m_shader->use();
+    }
+}
+
+
+// =============================================================================
 // Tool Debug Overlay
 // =============================================================================
 
