@@ -1,9 +1,12 @@
 #include "Block.h"
 #include "Chunk.h"
 #include "ChunkPosition.h"
+#include "ChunkGeneration.h"
 #include "ChunkSerializer.h"
+#include "PerlinNoise.h"
 #include "WorldManager.h"
 
+#include <array>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -129,6 +132,75 @@ void testWorldMetadataRoundTrip()
 
     std::filesystem::remove_all(WorldManager::getWorldPath(worldName));
 }
+
+void generateChunkAt(Chunk& chunk,
+                     int chunkX,
+                     int chunkY,
+                     int chunkZ,
+                     const PerlinNoise& noise,
+                     int seed)
+{
+    generateProceduralTerrainChunk(chunk,
+                                   chunkX * CHUNK_WIDTH,
+                                   chunkY * CHUNK_HEIGHT,
+                                   chunkZ * CHUNK_DEPTH,
+                                   noise,
+                                   seed);
+}
+
+void testSeededTerrainGeneration()
+{
+    constexpr int firstSeed = 12345;
+    constexpr int secondSeed = -98765;
+    const PerlinNoise firstNoise(firstSeed);
+    const PerlinNoise matchingNoise(firstSeed);
+    const PerlinNoise differentNoise(secondSeed);
+
+    struct SamplePosition
+    {
+        int x;
+        int y;
+        int z;
+    };
+
+    constexpr std::array<SamplePosition, 3> positions{{
+        {0, 0, 0},
+        {3, 0, -2},
+        {-4, 0, 5}
+    }};
+
+    bool differentSeedChangedTerrain = false;
+
+    for (const SamplePosition& position : positions)
+    {
+        Chunk first;
+        Chunk repeated;
+        Chunk matching;
+        Chunk different;
+
+        generateChunkAt(first, position.x, position.y, position.z,
+                        firstNoise, firstSeed);
+        generateChunkAt(repeated, position.x, position.y, position.z,
+                        firstNoise, firstSeed);
+        generateChunkAt(matching, position.x, position.y, position.z,
+                        matchingNoise, firstSeed);
+        generateChunkAt(different, position.x, position.y, position.z,
+                        differentNoise, secondSeed);
+
+        expect(chunksMatch(first, repeated),
+               "Repeated generation with one seed should be stable");
+        expect(chunksMatch(first, matching),
+               "Separate generators with the same seed should match");
+
+        if (!chunksMatch(first, different))
+        {
+            differentSeedChangedTerrain = true;
+        }
+    }
+
+    expect(differentSeedChangedTerrain,
+           "Different seeds should change at least one sampled chunk");
+}
 }
 
 int main()
@@ -137,6 +209,11 @@ int main()
     testChunkSerializationRoundTrip();
     testFailedLoadDoesNotChangeDestination();
     testWorldMetadataRoundTrip();
+    testSeededTerrainGeneration();
+
+    // CTest gives this executable a private working directory, so removing the
+    // now-empty saves root cannot affect a player's real worlds.
+    std::filesystem::remove_all(SAVES_DIR);
 
     if (g_failureCount == 0)
     {

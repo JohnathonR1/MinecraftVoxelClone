@@ -60,12 +60,15 @@
 // Constructor / Destructor
 // =============================================================================
 
-World::World(const std::string& worldName)
+World::World(const std::string& worldName, int worldSeed)
     : m_worldName(worldName)
+    , m_worldSeed(worldSeed)
+    , m_terrainNoise(worldSeed)
     , m_renderDistanceChunks(3)  // Default: 7x7 chunk area
 {
     std::cout << "[World] Created. Name: \"" << m_worldName
-              << "\", Render distance: " << m_renderDistanceChunks << " chunks." << std::endl;
+              << "\", Seed: " << m_worldSeed
+              << ", Render distance: " << m_renderDistanceChunks << " chunks." << std::endl;
 
     // Check if this world already exists on disk
     if (ChunkSerializer::worldExists(m_worldName))
@@ -106,6 +109,8 @@ World::~World()
 
 World::World(World&& other) noexcept
     : m_worldName(std::move(other.m_worldName))
+    , m_worldSeed(other.m_worldSeed)
+    , m_terrainNoise(std::move(other.m_terrainNoise))
     , m_chunks(std::move(other.m_chunks))
     , m_meshes(std::move(other.m_meshes))
     , m_renderDistanceChunks(other.m_renderDistanceChunks)
@@ -117,6 +122,8 @@ World& World::operator=(World&& other) noexcept
     if (this != &other)
     {
         m_worldName = std::move(other.m_worldName);
+        m_worldSeed = other.m_worldSeed;
+        m_terrainNoise = std::move(other.m_terrainNoise);
         m_chunks = std::move(other.m_chunks);
         m_meshes = std::move(other.m_meshes);
         m_renderDistanceChunks = other.m_renderDistanceChunks;
@@ -145,7 +152,8 @@ Chunk& World::addChunk(int cx, int cy, int cz)
     // at chunk borders naturally matches between adjacent chunks.
     // chunkOriginY is used to correctly place blocks in world Y space,
     // preventing terrain from repeating in every vertical chunk layer.
-    generateProceduralTerrainChunk(chunk, chunkOriginX, chunkOriginY, chunkOriginZ);
+    generateProceduralTerrainChunk(chunk, chunkOriginX, chunkOriginY, chunkOriginZ,
+                                   m_terrainNoise, m_worldSeed);
 
     // Insert or replace the chunk in the map
     auto result = m_chunks.insert_or_assign(pos, std::move(chunk));
@@ -186,7 +194,8 @@ Chunk* World::getOrCreateChunk(int cx, int cy, int cz)
     if (!loadedFromDisk)
     {
         // No save file exists — generate procedural terrain
-        generateProceduralTerrainChunk(chunk, chunkOriginX, chunkOriginY, chunkOriginZ);
+        generateProceduralTerrainChunk(chunk, chunkOriginX, chunkOriginY, chunkOriginZ,
+                                       m_terrainNoise, m_worldSeed);
     }
 
     // Insert the new chunk into the map
@@ -761,12 +770,12 @@ void World::saveWorldMeta()
     if (WorldManager::loadWorldMetadata(m_worldName, info))
     {
         // World exists — update last played time, preserve creation time
-        WorldManager::saveWorldMetadata(m_worldName, info.seed, info.creationTime);
+        WorldManager::saveWorldMetadata(m_worldName, m_worldSeed, info.creationTime);
     }
     else
     {
         // New world — create fresh metadata
-        WorldManager::saveWorldMetadata(m_worldName, WORLD_SEED, 0);
+        WorldManager::saveWorldMetadata(m_worldName, m_worldSeed, 0);
     }
 }
 

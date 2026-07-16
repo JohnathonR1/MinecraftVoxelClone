@@ -4,7 +4,7 @@
 // Purpose: Centralized configuration variables for procedural terrain generation.
 //
 // This file provides:
-//   1. WORLD_SEED          - Seed for deterministic noise-based terrain
+//   1. DEFAULT_WORLD_SEED  - Fallback seed for new worlds
 //   2. BASE_TERRAIN_HEIGHT - Base Y level for terrain surface
 //   3. TERRAIN_HEIGHT_VARIATION - Maximum height deviation from base
 //   4. NOISE_SCALE         - Frequency scaling factor for Perlin noise
@@ -17,8 +17,8 @@
 //   - Same seed + same config = same world (deterministic generation)
 //   - Different seed = completely different world
 //
-// How to change the world:
-//   - Change WORLD_SEED to get a different world layout
+// How to change the terrain:
+//   - Choose a different seed when creating a world for a new layout
 //   - Increase BASE_TERRAIN_HEIGHT for taller terrain
 //   - Increase TERRAIN_HEIGHT_VARIATION for more dramatic hills/valleys
 //   - Decrease NOISE_SCALE for larger, smoother features
@@ -33,12 +33,13 @@
 // =============================================================================
 
 /**
- * @brief Seed for deterministic noise-based terrain generation.
+ * @brief Fallback seed used when a caller does not provide one.
  *
- * Same seed = same world every time. Change this to generate a different world.
- * Must be a non-zero integer for best noise distribution.
+ * Normal gameplay loads the selected seed from world metadata. Keeping a
+ * named default makes simple tools and tests easy to construct without making
+ * every world share one global terrain generator.
  */
-constexpr int WORLD_SEED = 42;
+constexpr int DEFAULT_WORLD_SEED = 42;
 
 /**
  * @brief Base Y level for the terrain surface.
