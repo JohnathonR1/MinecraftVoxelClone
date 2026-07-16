@@ -532,10 +532,9 @@ int main()
     std::cout << std::endl;
 
     // =========================================================================
-    // World Generation Debug Output
+    // Terrain Configuration Debug Output
     // =========================================================================
     std::cout << "[WORLD GEN]" << std::endl;
-    std::cout << "  Seed:      " << WORLD_SEED << std::endl;
     std::cout << "  Base Height: " << BASE_TERRAIN_HEIGHT << std::endl;
     std::cout << "  Variation: " << TERRAIN_HEIGHT_VARIATION << std::endl;
     std::cout << "  Noise Scale: " << NOISE_SCALE << std::endl;
@@ -776,8 +775,19 @@ int main()
         }
     }
 
+    // Reload the selected world's metadata after selection. This gives both
+    // newly created and existing worlds one authoritative path for their seed.
+    WorldInfo selectedWorldInfo{};
+    if (!WorldManager::loadWorldMetadata(selectedWorldName, selectedWorldInfo))
+    {
+        std::cerr << "[WORLD] Failed to load metadata for: "
+                  << selectedWorldName << std::endl;
+        return -1;
+    }
+
     std::cout << std::endl;
     std::cout << "[WORLD] Loading world: " << selectedWorldName << std::endl;
+    std::cout << "[WORLD] Seed: " << selectedWorldInfo.seed << std::endl;
     std::cout << std::endl;
 
     // =========================================================================
@@ -796,7 +806,7 @@ int main()
     std::cout << "==========================================" << std::endl;
     std::cout << std::endl;
 
-    World world(selectedWorldName);
+    World world(selectedWorldName, selectedWorldInfo.seed);
 
     // Set the render distance (configurable, not hardcoded in the update loop)
     world.setRenderDistance(RENDER_DISTANCE_CHUNKS);

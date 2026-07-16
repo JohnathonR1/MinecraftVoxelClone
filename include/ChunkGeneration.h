@@ -52,21 +52,6 @@
 #include <memory>
 
 // =============================================================================
-// Global Noise Generator
-// =============================================================================
-
-/**
- * @brief Get the global PerlinNoise instance for terrain generation.
- *
- * The noise generator is initialized once with WORLD_SEED and reused
- * for all chunk generation. This ensures deterministic terrain across
- * the entire world.
- *
- * @return const PerlinNoise& Reference to the global noise generator.
- */
-const PerlinNoise& getGlobalNoise();
-
-// =============================================================================
 // Test Generation Functions
 // =============================================================================
 
@@ -101,7 +86,7 @@ void generateFlatTerrainChunk(Chunk& chunk);
  * @brief Generate a procedural terrain chunk using Perlin noise.
  *
  * Creates terrain with hills, valleys, and flat areas using 2D Perlin noise.
- * The terrain is deterministic: same WORLD_SEED always produces the same world.
+ * The terrain is deterministic: the same seed produces the same world.
  * Terrain is seamless across chunk boundaries (no visible seams).
  *
  * Block layers for each column:
@@ -114,8 +99,15 @@ void generateFlatTerrainChunk(Chunk& chunk);
  * @param chunkOriginX World X coordinate of the chunk's minimum corner.
  * @param chunkOriginY World Y coordinate of the chunk's minimum corner.
  * @param chunkOriginZ World Z coordinate of the chunk's minimum corner.
+ * @param noise         Reusable noise generator initialized with worldSeed.
+ * @param worldSeed     Seed used for non-noise choices such as tree placement.
  */
-void generateProceduralTerrainChunk(Chunk& chunk, int chunkOriginX, int chunkOriginY, int chunkOriginZ);
+void generateProceduralTerrainChunk(Chunk& chunk,
+                                    int chunkOriginX,
+                                    int chunkOriginY,
+                                    int chunkOriginZ,
+                                    const PerlinNoise& noise,
+                                    int worldSeed);
 
 // =============================================================================
 // Debug Utilities

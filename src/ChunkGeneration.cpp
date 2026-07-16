@@ -35,25 +35,6 @@
 #include <cstdint>
 
 // =============================================================================
-// Global Noise Generator
-// =============================================================================
-
-/**
- * @brief Global PerlinNoise instance for terrain generation.
- *
- * Initialized once with WORLD_SEED and reused for all chunk generation.
- * This ensures deterministic terrain across the entire world.
- * The static local variable is initialized on first use (thread-safe in C++11+).
- */
-const PerlinNoise& getGlobalNoise()
-{
-    // Static local variable: initialized once, persists for program lifetime.
-    // Initialized with WORLD_SEED for deterministic generation.
-    static PerlinNoise noise(WORLD_SEED);
-    return noise;
-}
-
-// =============================================================================
 // Test Generation Functions
 // =============================================================================
 
@@ -260,13 +241,15 @@ static void generateTreeAt(Chunk& chunk, int localX, int surfaceLocalY, int loca
 // Procedural Terrain Generation
 // =============================================================================
 
-void generateProceduralTerrainChunk(Chunk& chunk, int chunkOriginX, int chunkOriginY, int chunkOriginZ)
+void generateProceduralTerrainChunk(Chunk& chunk,
+                                    int chunkOriginX,
+                                    int chunkOriginY,
+                                    int chunkOriginZ,
+                                    const PerlinNoise& noise,
+                                    int worldSeed)
 {
     int cx = chunkOriginX / CHUNK_WIDTH;
     int cz = chunkOriginZ / CHUNK_DEPTH;
-
-    // Get the global noise generator (initialized once with WORLD_SEED)
-    const PerlinNoise& noise = getGlobalNoise();
 
     // First, clear the chunk to all Air
     chunk.clear();
@@ -364,7 +347,7 @@ void generateProceduralTerrainChunk(Chunk& chunk, int chunkOriginX, int chunkOri
                     bool spawnTree = true;
 
                     // Deterministic hash
-                    uint32_t hash = static_cast<uint32_t>(WORLD_SEED);
+                    uint32_t hash = static_cast<uint32_t>(worldSeed);
                     hash ^= static_cast<uint32_t>(cx) * 374761393u;
                     hash ^= static_cast<uint32_t>(cz) * 668265263u;
                     hash ^= static_cast<uint32_t>(localX) * 374761393u;

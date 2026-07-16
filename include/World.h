@@ -59,6 +59,8 @@
 #include "GreedyMeshBuilder.h"
 #include "ChunkSerializer.h"
 #include "WorldManager.h"
+#include "PerlinNoise.h"
+#include "WorldConfig.h"
 
 #include <unordered_map>
 #include <vector>
@@ -81,11 +83,13 @@ class World
 {
 public:
     /**
-     * @brief Construct a new World with the given name.
+     * @brief Construct a new World with the given name and generation seed.
      *
      * @param worldName The name of the world (used for save directory).
+     * @param worldSeed Seed used for terrain and vegetation generation.
      */
-    World(const std::string& worldName = DEFAULT_WORLD_NAME);
+    World(const std::string& worldName = DEFAULT_WORLD_NAME,
+          int worldSeed = DEFAULT_WORLD_SEED);
 
     /**
      * @brief Destroy the World and free all resources.
@@ -110,6 +114,11 @@ public:
      * @return const std::string& The world name.
      */
     const std::string& getWorldName() const { return m_worldName; }
+
+    /**
+     * @brief Get the seed used to generate new chunks in this world.
+     */
+    int getWorldSeed() const noexcept { return m_worldSeed; }
 
     // =========================================================================
     // Chunk Management
@@ -469,6 +478,12 @@ private:
      *   saves/<worldName>/player.dat
      */
     std::string m_worldName;
+
+    /** @brief Seed loaded from this world's authoritative metadata. */
+    int m_worldSeed;
+
+    /** @brief Noise generator created once and reused for every new chunk. */
+    PerlinNoise m_terrainNoise;
 
     /**
      * @brief Map of chunk positions to chunk data.
