@@ -14,7 +14,7 @@
 //   [Header: 12 bytes]
 //     uint32_t magic      = 0x41544F4D ("MOTA" in ASCII)
 //     uint32_t version    = SAVE_FORMAT_VERSION (1)
-//     uint32_t seed       = WORLD_SEED
+//     int32_t  seed       = selected world seed
 //
 //   [Timestamps: 16 bytes]
 //     int64_t  creationTimestamp  = seconds since epoch
@@ -192,7 +192,7 @@ bool WorldManager::saveWorldMetadata(const std::string& worldName, int seed,
     file.write(reinterpret_cast<const char*>(&version), sizeof(version));
 
     // Write world seed
-    uint32_t seed32 = static_cast<uint32_t>(seed);
+    int32_t seed32 = static_cast<int32_t>(seed);
     file.write(reinterpret_cast<const char*>(&seed32), sizeof(seed32));
 
     // Write creation timestamp
@@ -255,7 +255,7 @@ bool WorldManager::loadWorldMetadata(const std::string& worldName, WorldInfo& in
     }
 
     // Read seed
-    uint32_t seed32 = 0;
+    int32_t seed32 = 0;
     file.read(reinterpret_cast<char*>(&seed32), sizeof(seed32));
     info.seed = static_cast<int>(seed32);
     info.formatVersion = version;

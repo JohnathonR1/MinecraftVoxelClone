@@ -7,7 +7,6 @@
 //   - Binary serialization of chunk block data to disk
 //   - Binary deserialization of chunk block data from disk
 //   - World directory creation (saves/WorldName/chunks/)
-//   - World metadata (world.meta) save/load
 //   - Player data (player.dat) save/load
 //   - Save file existence checking
 //
@@ -21,7 +20,7 @@
 #include <iostream>
 #include <filesystem>
 #include <cstring>
-#include <chrono>
+#include <utility>
 
 // =============================================================================
 // World Directory Management
@@ -165,10 +164,10 @@ bool ChunkSerializer::loadChunk(const std::string& worldName, int cx, int cy, in
         return false;
     }
 
-    // =========================================================================
-    // Read Block Data (CHUNK_VOLUME bytes)
-    // =========================================================================
-    Block* blockData = chunk.data();
+    // Read into a temporary chunk first. If the file is truncated or corrupt,
+    // the caller's existing chunk must remain unchanged.
+    Chunk loadedChunk;
+    Block* blockData = loadedChunk.data();
     file.read(reinterpret_cast<char*>(blockData), CHUNK_VOLUME);
 
     // Verify we read the expected number of bytes
@@ -179,6 +178,7 @@ bool ChunkSerializer::loadChunk(const std::string& worldName, int cx, int cy, in
         return false;
     }
 
+    chunk = std::move(loadedChunk);
     file.close();
     return true;
 }
@@ -199,102 +199,6 @@ std::string ChunkSerializer::getChunkFilename(int cx, int cy, int cz)
 std::string ChunkSerializer::getChunkPath(const std::string& worldName, int cx, int cy, int cz)
 {
     return getChunksDir(worldName) + "/" + getChunkFilename(cx, cy, cz);
-}
-
-// =============================================================================
-// World Metadata
-// =============================================================================
-
-bool ChunkSerializer::saveWorldMeta(const std::string& worldName, int seed)
-{
-    ensureWorldDirectories(worldName);
-
-    std::string path = getWorldMetaPath(worldName);
-    std::ofstream file(path, std::ios::binary);
-    if (!file.is_open())
-    {
-        std::cerr << "[SERIALIZE] Failed to open world.meta for writing: " << path << std::endl;
-        return false;
-    }
-
-    // Write magic number: "MOTA"
-    uint32_t magic = MAGIC_META;
-    file.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
-
-    // Write format version
-    uint32_t version = SAVE_FORMAT_VERSION;
-    file.write(reinterpret_cast<const char*>(&version), sizeof(version));
-
-    // Write world seed
-    uint32_t seed32 = static_cast<uint32_t>(seed);
-    file.write(reinterpret_cast<const char*>(&seed32), sizeof(seed32));
-
-    // Write creation timestamp (seconds since epoch)
-    auto now = std::chrono::system_clock::now();
-    int64_t timestamp = std::chrono::duration_cast<std::chrono::seconds>(
-        now.time_since_epoch()).count();
-    file.write(reinterpret_cast<const char*>(&timestamp), sizeof(timestamp));
-
-    if (!file.good())
-    {
-        std::cerr << "[SERIALIZE] Write error while saving world.meta" << std::endl;
-        return false;
-    }
-
-    file.close();
-    return true;
-}
-
-bool ChunkSerializer::loadWorldMeta(const std::string& worldName, int& seed)
-{
-    std::string path = getWorldMetaPath(worldName);
-
-    if (!std::filesystem::exists(path))
-    {
-        return false;
-    }
-
-    std::ifstream file(path, std::ios::binary);
-    if (!file.is_open())
-    {
-        std::cerr << "[SERIALIZE] Failed to open world.meta for reading: " << path << std::endl;
-        return false;
-    }
-
-    // Read and validate magic number
-    uint32_t magic = 0;
-    file.read(reinterpret_cast<char*>(&magic), sizeof(magic));
-    if (magic != MAGIC_META)
-    {
-        std::cerr << "[SERIALIZE] Invalid magic number in world.meta" << std::endl;
-        return false;
-    }
-
-    // Read version
-    uint32_t version = 0;
-    file.read(reinterpret_cast<char*>(&version), sizeof(version));
-    if (version > SAVE_FORMAT_VERSION)
-    {
-        std::cerr << "[SERIALIZE] Unknown world.meta version: " << version << std::endl;
-        return false;
-    }
-
-    // Read seed
-    uint32_t seed32 = 0;
-    file.read(reinterpret_cast<char*>(&seed32), sizeof(seed32));
-    seed = static_cast<int>(seed32);
-
-    // Timestamp is read but not used currently (available for future use)
-    // int64_t timestamp = 0;
-    // file.read(reinterpret_cast<char*>(&timestamp), sizeof(timestamp));
-
-    file.close();
-    return true;
-}
-
-std::string ChunkSerializer::getWorldMetaPath(const std::string& worldName)
-{
-    return getWorldPath(worldName) + "/world.meta";
 }
 
 // =============================================================================

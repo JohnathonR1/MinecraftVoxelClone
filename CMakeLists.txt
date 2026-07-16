@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(MinecraftVoxelEngine VERSION 1.0.0 LANGUAGES CXX)
 
+include(CTest)
+
 # =============================================================================
 # C++ Standard
 # =============================================================================
@@ -33,23 +35,26 @@ find_package(glm CONFIG REQUIRED)
 # =============================================================================
 # Source Files
 # =============================================================================
-set(SOURCES
+set(CORE_SOURCES
+    src/Chunk.cpp
+    src/ChunkGeneration.cpp
+    src/ChunkSerializer.cpp
+    src/WorldManager.cpp
+)
+
+set(GAME_SOURCES
     src/main.cpp
     src/Window.cpp
     src/InputManager.cpp
     src/Camera.cpp
     src/Shader.cpp
     src/Renderer.cpp
-    src/Chunk.cpp
     src/ChunkMesh.cpp
     src/ChunkMeshBuilder.cpp
     src/GreedyMeshBuilder.cpp
     src/World.cpp
     src/Raycast.cpp
     src/PlayerController.cpp
-    src/ChunkGeneration.cpp
-    src/ChunkSerializer.cpp
-    src/WorldManager.cpp
     src/EntityManager.cpp
     src/TestMob.cpp
     src/MiningSystem.cpp
@@ -83,9 +88,18 @@ set(HEADERS
 )
 
 # =============================================================================
+# CPU-Only Core Library
+# =============================================================================
+add_library(VoxelCore STATIC ${CORE_SOURCES})
+
+target_include_directories(VoxelCore PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+# =============================================================================
 # Executable Target
 # =============================================================================
-add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
+add_executable(${PROJECT_NAME} ${GAME_SOURCES} ${HEADERS})
 
 # =============================================================================
 # Include Directories
@@ -99,6 +113,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 # Link Libraries
 # =============================================================================
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    VoxelCore
     glfw
     glad::glad
     glm::glm
@@ -133,8 +148,17 @@ endif()
 # =============================================================================
 # Compiler Warnings
 # =============================================================================
-if(MSVC)
-    target_compile_options(${PROJECT_NAME} PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(${PROJECT_NAME} PRIVATE -Wall -Wextra -Wpedantic)
+function(enable_project_warnings target_name)
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+enable_project_warnings(VoxelCore)
+enable_project_warnings(${PROJECT_NAME})
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
 endif()
