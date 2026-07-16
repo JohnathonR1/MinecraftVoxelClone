@@ -1,8 +1,8 @@
 // =============================================================================
 // ChunkSerializer.h
 // =============================================================================
-// Purpose: Provides binary serialization and deserialization for Chunk objects,
-//          world metadata, and player data.
+// Purpose: Provides binary serialization and deserialization for Chunk objects
+//          and player data.
 //
 // This file defines the ChunkSerializer class, which handles saving chunks
 // to disk and loading them back. The binary format is designed to be:
@@ -24,18 +24,6 @@
 //       index = (y * CHUNK_WIDTH * CHUNK_DEPTH) + (z * CHUNK_WIDTH) + x
 //
 //   Total size: 16 + 4096 = 4112 bytes per chunk file.
-//
-// World Metadata Format (saves/WorldName/world.meta):
-// ===================================================
-//   [Header: 12 bytes]
-//     uint32_t magic      = 0x41544F4D ("MOTA" in ASCII)
-//     uint32_t version    = SAVE_FORMAT_VERSION (1)
-//     uint32_t seed       = WORLD_SEED
-//
-//   [Creation Date: 8 bytes]
-//     int64_t  creationTimestamp = seconds since epoch
-//
-//   Total size: 20 bytes
 //
 // Player Data Format (saves/WorldName/player.dat):
 // ================================================
@@ -99,7 +87,7 @@ constexpr const char* SAVES_DIR = "saves";
  * binary format. Chunks are stored in "saves/WorldName/chunks/" directory
  * with filenames like "chunk_X_Y_Z.bin".
  *
- * Also handles world metadata (world.meta) and player data (player.dat).
+ * Also handles player data (player.dat). WorldManager owns world.meta.
  */
 class ChunkSerializer
 {
@@ -209,40 +197,6 @@ public:
     static std::string getChunkPath(const std::string& worldName, int cx, int cy, int cz);
 
     // =========================================================================
-    // World Metadata
-    // =========================================================================
-
-    /**
-     * @brief Save world metadata to disk.
-     *
-     * Creates "saves/WorldName/world.meta" with version, seed, and creation date.
-     *
-     * @param worldName The name of the world.
-     * @param seed The world generation seed.
-     * @return true if the save was successful.
-     */
-    static bool saveWorldMeta(const std::string& worldName, int seed);
-
-    /**
-     * @brief Load world metadata from disk.
-     *
-     * Reads "saves/WorldName/world.meta" and returns the seed.
-     *
-     * @param worldName The name of the world.
-     * @param seed [out] The loaded world seed.
-     * @return true if the load was successful.
-     */
-    static bool loadWorldMeta(const std::string& worldName, int& seed);
-
-    /**
-     * @brief Get the path to the world metadata file.
-     *
-     * @param worldName The name of the world.
-     * @return std::string Path like "saves/WorldName/world.meta".
-     */
-    static std::string getWorldMetaPath(const std::string& worldName);
-
-    // =========================================================================
     // Player Data
     // =========================================================================
 
@@ -309,13 +263,6 @@ private:
     static constexpr uint32_t MAGIC_CHUNK = 0x4B4E4348;
 
     /**
-     * @brief Magic number for world metadata files.
-     *
-     * "MOTA" in ASCII (0x41544F4D when read as little-endian uint32_t).
-     */
-    static constexpr uint32_t MAGIC_META = 0x41544F4D;
-
-    /**
      * @brief Magic number for player data files.
      *
      * "PLAY" in ASCII (0x59414C50 when read as little-endian uint32_t).
@@ -332,13 +279,6 @@ private:
      * 4 fields × 4 bytes each = 16 bytes.
      */
     static constexpr size_t CHUNK_HEADER_SIZE = 16;
-
-    /**
-     * @brief Size of the world metadata file in bytes.
-     *
-     * 12 bytes header + 8 bytes timestamp = 20 bytes.
-     */
-    static constexpr size_t META_FILE_SIZE = 20;
 
     /**
      * @brief Size of the player data file in bytes.

@@ -6,13 +6,12 @@
 // This class provides:
 //   1. getAvailableWorlds() - Scans saves/ directory for valid worlds
 //   2. createWorld()        - Creates a new world with metadata
-//   3. loadWorld()          - Loads world metadata from disk
-//   4. saveWorldMetadata()  - Saves/updates world metadata
-//   5. loadWorldMetadata()  - Loads world metadata from disk
+//   3. saveWorldMetadata()  - Saves/updates world metadata
+//   4. loadWorldMetadata()  - Loads world metadata from disk
 //
 // World management is separated from chunk serialization logic.
-// The WorldManager handles the "which world" question, while
-// ChunkSerializer handles the "how to save/load data" question.
+// WorldManager owns world.meta, while ChunkSerializer owns chunk and player
+// data files.
 // =============================================================================
 
 #pragma once
