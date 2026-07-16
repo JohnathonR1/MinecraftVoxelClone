@@ -153,6 +153,44 @@ Rules:
 
 ---
 
+# ✅ Repository / Build / Test / Seed Foundation
+
+## Reproducible Build Foundation
+
+* [x] Dependencies are declared in `vcpkg.json` with a pinned vcpkg baseline
+* [x] Windows Visual Studio 2022 x64 configure, Debug, Release, and test presets are tracked in `CMakePresets.json`
+* [x] CMake reads the vcpkg toolchain through `VCPKG_ROOT` instead of a workstation-specific project path
+* [x] `README.md` documents prerequisites and the configure, build, test, and run commands
+* [x] Generated executables, DLLs, build trees, and vcpkg-installed packages are excluded from source control
+* [x] Obsolete path-bound helper scripts, the duplicate root renderer, and tracked build outputs were removed
+
+## CPU-Only Core Tests and Windows CI
+
+* [x] CPU-only chunk data, generation, serialization, and world metadata code is built as the internal `VoxelCore` library
+* [x] The game executable and the headless test executable both link to `VoxelCore`
+* [x] CTest runs the core regression suite without creating an OpenGL window
+* [x] Tests cover negative chunk/local coordinate conversion, chunk serialization round trips, failed-load safety, and signed world metadata seeds
+* [x] A Windows GitHub Actions workflow configures with the CMake preset, builds Release, and runs CTest
+
+## World Metadata and Seed Generation
+
+* [x] `WorldManager` is the sole owner of the `world.meta` format and metadata path
+* [x] `ChunkSerializer` remains responsible for chunk files and player data
+* [x] The selected or loaded world seed is stored by `World` and passed into new chunk generation
+* [x] One reusable world-owned Perlin noise generator provides seeded terrain generation
+* [x] Tree-placement hashing uses the selected world seed instead of a compile-time global seed
+* [x] Both direct chunk creation and streamed chunk creation use the world-owned seed
+* [x] Seed regression tests prove that equal seeds match, repeated generation is stable, and different seeds change sampled terrain
+
+## Verification Status
+
+* [x] Local Debug configure and build completed successfully on the integrated branch
+* [x] Local CTest passed 1/1 headless test target
+* [x] The real GLFW/OpenGL game window launched successfully from the Debug executable
+* [~] Manual in-window gameplay verification by the user is still pending, including world creation/reload, terrain consistency, chunk streaming, and normal interaction checks
+
+---
+
 # 🟨 Phase 5 — Hostile Mob v1
 
 ## HostileMob v1 — Detection + Pursuit
