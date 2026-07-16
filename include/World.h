@@ -9,7 +9,7 @@
 //   2. Chunk creation and generation
 //   3. Mesh building for all loaded chunks
 //   4. Neighbor-aware face culling at chunk borders
-//   5. Rendering of all chunk meshes
+//   5. Read-only mesh access for the renderer
 //   6. Dynamic chunk streaming (load/unload based on player position)
 //   7. World save/load with folder structure (saves/WorldName/)
 //   8. Player data persistence (position, rotation)
@@ -32,7 +32,7 @@
 //     |-- getChunk()     - Get a chunk by position (const access)
 //     |-- getChunkMesh() - Get a chunk's mesh by position
 //     |-- buildMesh()    - Build/rebuild a chunk's mesh with neighbor awareness
-//     |-- render()       - Render all loaded chunk meshes
+//     |-- getMeshes()    - Let the main loop read meshes for rendering
 //     |-- updateStreaming() - Load/unload chunks based on player position
 //     |
 //     |-- Neighbor lookup: When building a mesh for chunk (cx, cy, cz),
@@ -45,8 +45,8 @@
 //   1. World::addChunk() creates a Chunk and generates terrain
 //   2. World::buildMesh() calls GreedyMeshBuilder::buildMesh() with a
 //      neighbor lookup lambda that queries adjacent chunks
-//   3. World::render() iterates all meshes and calls Renderer for each
-//   4. The main loop calls World::render() each frame
+//   3. The main loop reads World::getMeshes() and renders each mesh
+//   4. World stays independent from the renderer and camera
 //   5. World::updateStreaming() is called each frame to load/unload chunks
 //      based on the player's current chunk position and render distance
 // =============================================================================

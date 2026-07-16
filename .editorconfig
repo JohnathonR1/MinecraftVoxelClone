@@ -1,0 +1,8 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+
+[*.{cpp,h,cmake,txt,md,json,yml,yaml}]
+trim_trailing_whitespace = true

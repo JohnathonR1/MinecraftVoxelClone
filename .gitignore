@@ -9,6 +9,7 @@
 
 *.obj
 *.exe
+*.dll
 *.pdb
 *.ilk
 *.exp
@@ -26,3 +27,8 @@
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
+
+# Local CMake and vcpkg configuration
+
+CMakeUserPresets.json
+vcpkg_installed/
