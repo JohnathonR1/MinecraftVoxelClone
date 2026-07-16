@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include "WorldConfig.h"
+
 #include <string>
 #include <vector>
 
@@ -90,10 +92,11 @@ public:
      * If the world already exists, does NOT overwrite it and prints a warning.
      *
      * @param worldName The name of the world to create.
-     * @param seed      The world generation seed (default: 42).
+     * @param seed      The world generation seed.
      * @return true if the world was created successfully.
      */
-    static bool createWorld(const std::string& worldName, int seed = 42);
+    static bool createWorld(const std::string& worldName,
+                            int seed = DEFAULT_WORLD_SEED);
 
     // =========================================================================
     // World Metadata
