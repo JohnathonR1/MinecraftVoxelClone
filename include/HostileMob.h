@@ -81,4 +81,8 @@ private:
     float m_timeBeyondDespawnDistance; ///< Continuous seconds spent farther than the despawn distance
     bool  m_isChasing;        ///< Current state: idle (false) or chase (true)
     bool  m_inContactRange;   ///< True when close enough to the player to "would attack"
+    int   m_preferredSidestepSign;  ///< Preferred sidestep direction: +1 = right, -1 = left
+    float m_sidestepCommitTimer;    ///< Time remaining to prefer the last successful sidestep
+    glm::vec3 m_committedSidestepDirection;  ///< Fixed world-space sidestep direction while committed
+    float m_directChaseClearTimer;  ///< Time the direct path has remained valid during sidestep
 };
