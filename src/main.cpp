@@ -890,10 +890,11 @@ int main()
     // no spawning. Provides update/render hooks for future entity systems.
     EntityManager entityManager(world, &renderer);
 
-    // Temporary combat-stub health. This is not persisted and has no death flow yet.
+    // Temporary combat-stub health. This state is not persisted yet.
     const float maxPlayerHealth = 20.0f;
     float playerHealth = 20.0f;
     bool playerDown = false;
+    bool playerDead = false;
     float playerDamageThisFrame = 0.0f;
     entityManager.setPlayerDamageAccumulator(&playerDamageThisFrame);
 
@@ -1057,33 +1058,33 @@ int main()
         // Process WASD keyboard movement for XZ-plane movement.
         // Vertical movement is handled by gravity and jumping.
         // GLFW key codes: W=87, A=65, S=83, D=68
-        if (inputManager.isKeyPressed(87))  // W
+        if (!playerDead && inputManager.isKeyPressed(87))  // W
         {
             playerController.processKeyboard(CameraMovement::FORWARD, deltaTime);
         }
-        if (inputManager.isKeyPressed(83))  // S
+        if (!playerDead && inputManager.isKeyPressed(83))  // S
         {
             playerController.processKeyboard(CameraMovement::BACKWARD, deltaTime);
         }
-        if (inputManager.isKeyPressed(65))  // A
+        if (!playerDead && inputManager.isKeyPressed(65))  // A
         {
             playerController.processKeyboard(CameraMovement::LEFT, deltaTime);
         }
-        if (inputManager.isKeyPressed(68))  // D
+        if (!playerDead && inputManager.isKeyPressed(68))  // D
         {
             playerController.processKeyboard(CameraMovement::RIGHT, deltaTime);
         }
 
         // --- 4b. Jump ---
         // Space triggers a jump (only when grounded).
-        if (inputManager.isKeyJustPressed(GLFW_KEY_SPACE))
+        if (!playerDead && inputManager.isKeyJustPressed(GLFW_KEY_SPACE))
         {
             playerController.jump();
         }
 
         // --- 4c. Mouse Look ---
         // Process mouse look (only when cursor is captured)
-        if (inputManager.isCursorCaptured())
+        if (!playerDead && inputManager.isCursorCaptured())
         {
             glm::vec2 mouseDelta = inputManager.getMouseDelta();
 
@@ -1121,7 +1122,10 @@ int main()
         // mouse look updates the camera orientation (so movement direction
         // is correct), but BEFORE block interaction (so the camera position
         // is correct for raycasting).
-        playerController.update(deltaTime);
+        if (!playerDead)
+        {
+            playerController.update(deltaTime);
+        }
 
         // =====================================================================
         // PHASE 5: Chunk Streaming
@@ -1152,7 +1156,7 @@ int main()
         entityManager.setPlayerPosition(playerController.getFeetPosition());
         entityManager.updateEntities(deltaTime);
 
-        if (!playerDown && playerDamageThisFrame > 0.0f)
+        if (!playerDead && !playerDown && playerDamageThisFrame > 0.0f)
         {
             float previousHealth = playerHealth;
             playerHealth -= playerDamageThisFrame;
@@ -1168,8 +1172,18 @@ int main()
             if (previousHealth > 0.0f && playerHealth == 0.0f)
             {
                 std::cout << "[PLAYER DOWN] health reached 0" << std::endl;
+                playerDead = true;
                 playerDown = true;
             }
+        }
+        else if (playerDead && inputManager.isKeyJustPressed(GLFW_KEY_R))
+        {
+            glm::vec3 respawnPlayerFeet = findSafeSpawnPosition(world, spawnX, spawnZ);
+            playerController.resetForRespawn(respawnPlayerFeet);
+            playerHealth = maxPlayerHealth;
+            playerDead = false;
+            playerDown = false;
+            std::cout << "[PLAYER RESPAWN] respawned with 20/20 health" << std::endl;
         }
 
         // =====================================================================
@@ -1500,6 +1514,13 @@ int main()
 
         // --- Render crosshair overlay ---
         renderer.renderCrosshair();
+
+        // --- Render health and death-state overlays ---
+        renderer.renderHealthBar(playerHealth, maxPlayerHealth);
+        if (playerDead)
+        {
+            renderer.renderDeathPrompt();
+        }
 
         // --- Render hotbar UI ---
         renderer.renderHotbar(hotbar.data(), selectedSlot, breakRatio);
