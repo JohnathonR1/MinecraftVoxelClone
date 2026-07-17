@@ -16,6 +16,7 @@
 #include "WorldConfig.h"
 
 #include <glm/glm.hpp>
+#include <cmath>
 
 // =============================================================================
 // Collision Helpers
@@ -52,6 +53,47 @@ static bool hostileMobBodyIsClear(const World& world,
     return true;
 }
 
+static bool hostileMobTryCandidateMove(const World& world,
+                                       const glm::vec3& currentFeetPosition,
+                                       const glm::vec3& candidateXZPosition,
+                                       const glm::vec3& halfExtents,
+                                       glm::vec3& outFeetPosition)
+{
+    int candidateBlockX = static_cast<int>(std::floor(candidateXZPosition.x));
+    int candidateBlockZ = static_cast<int>(std::floor(candidateXZPosition.z));
+    int candidateSurfaceY = world.getHighestSolidBlockAt(candidateBlockX, candidateBlockZ);
+
+    // Preserve the current terrain rule: never step upward yet.
+    if (candidateSurfaceY <= MIN_WORLD_Y - 1 ||
+        static_cast<float>(candidateSurfaceY) > currentFeetPosition.y)
+    {
+        return false;
+    }
+
+    glm::vec3 candidateFeetPosition(
+        candidateXZPosition.x,
+        static_cast<float>(candidateSurfaceY),
+        candidateXZPosition.z);
+
+    if (!hostileMobBodyIsClear(world, candidateFeetPosition, halfExtents))
+    {
+        return false;
+    }
+
+    outFeetPosition = candidateFeetPosition;
+    return true;
+}
+
+static glm::vec3 hostileMobMakeSidestepDirection(const glm::vec3& direction, int sidestepSign)
+{
+    if (sidestepSign < 0)
+    {
+        return glm::vec3(-direction.z, 0.0f, direction.x);
+    }
+
+    return glm::vec3(direction.z, 0.0f, -direction.x);
+}
+
 // =============================================================================
 // Constructor
 // =============================================================================
@@ -67,6 +109,10 @@ HostileMob::HostileMob(const glm::vec3& position,
     , m_damageCooldownRemaining(0.0f)
     , m_isChasing(false)
     , m_inContactRange(false)
+    , m_preferredSidestepSign(1)
+    , m_sidestepCommitTimer(0.0f)
+    , m_committedSidestepDirection(0.0f)
+    , m_directChaseClearTimer(0.0f)
 {
 }
 
@@ -76,6 +122,8 @@ HostileMob::HostileMob(const glm::vec3& position,
 
 void HostileMob::update(float deltaTime, const EntityUpdateContext& ctx)
 {
+    constexpr float SIDESTEP_COMMIT_DURATION = 0.18f;
+    constexpr float DIRECT_CHASE_CLEAR_DURATION = 0.12f;
     constexpr float CONTACT_RANGE = 0.8f;
     constexpr float CONTACT_RANGE_SQ = CONTACT_RANGE * CONTACT_RANGE;
 
@@ -102,6 +150,15 @@ void HostileMob::update(float deltaTime, const EntityUpdateContext& ctx)
         m_damageCooldownRemaining = m_damageCooldown;
     }
 
+    if (m_sidestepCommitTimer > 0.0f)
+    {
+        m_sidestepCommitTimer -= deltaTime;
+        if (m_sidestepCommitTimer < 0.0f)
+        {
+            m_sidestepCommitTimer = 0.0f;
+        }
+    }
+
     if (distSq <= radiusSq)
     {
         // === CHASE STATE ===
@@ -112,26 +169,135 @@ void HostileMob::update(float deltaTime, const EntityUpdateContext& ctx)
             // Move toward player on XZ plane only (no vertical pursuit).
             // The distance check above prevents normalizing a zero-length or
             // near-zero vector when the mob reaches contact range.
-            glm::vec3 direction = glm::normalize(glm::vec3(toPlayer.x, 0.0f, toPlayer.z));
-            glm::vec3 xzCandidate = m_position + direction * m_chaseSpeed * deltaTime;
-
             if (ctx.world)
             {
-                int candidateBlockX = static_cast<int>(std::floor(xzCandidate.x));
-                int candidateBlockZ = static_cast<int>(std::floor(xzCandidate.z));
-                int candidateSurfaceY = ctx.world->getHighestSolidBlockAt(candidateBlockX, candidateBlockZ);
-
-                if (candidateSurfaceY > MIN_WORLD_Y - 1 &&
-                    static_cast<float>(candidateSurfaceY) <= m_position.y)
+                glm::vec2 flatToPlayer(toPlayer.x, toPlayer.z);
+                float flatDistanceSq = flatToPlayer.x * flatToPlayer.x + flatToPlayer.y * flatToPlayer.y;
+                if (flatDistanceSq > 0.000001f)
                 {
-                    glm::vec3 candidateFeetPosition(
-                        xzCandidate.x,
-                        static_cast<float>(candidateSurfaceY),
-                        xzCandidate.z);
+                    float flatDistance = std::sqrt(flatDistanceSq);
+                    glm::vec3 direction(flatToPlayer.x / flatDistance, 0.0f, flatToPlayer.y / flatDistance);
+                    float moveDistance = m_chaseSpeed * deltaTime;
 
-                    if (hostileMobBodyIsClear(*ctx.world, candidateFeetPosition, m_halfExtents))
+                    glm::vec3 candidateFeetPosition;
+                    glm::vec3 directCandidate = m_position + direction * moveDistance;
+
+                    auto clearSidestepCommit = [&]()
+                    {
+                        m_sidestepCommitTimer = 0.0f;
+                        m_directChaseClearTimer = 0.0f;
+                        m_committedSidestepDirection = glm::vec3(0.0f);
+                    };
+
+                    auto beginSidestepCommit = [&](int sidestepSign)
+                    {
+                        m_preferredSidestepSign = sidestepSign;
+                        m_committedSidestepDirection = hostileMobMakeSidestepDirection(direction, sidestepSign);
+                        m_sidestepCommitTimer = SIDESTEP_COMMIT_DURATION;
+                        m_directChaseClearTimer = 0.0f;
+                    };
+
+                    auto trySidestepDirection = [&](int sidestepSign, bool startCommit) -> bool
+                    {
+                        glm::vec3 sidestepDirection = hostileMobMakeSidestepDirection(direction, sidestepSign);
+
+                        glm::vec3 sidestepCandidate = m_position + sidestepDirection * moveDistance;
+                        if (hostileMobTryCandidateMove(*ctx.world, m_position, sidestepCandidate, m_halfExtents, candidateFeetPosition))
+                        {
+                            m_position = candidateFeetPosition;
+                            if (startCommit)
+                            {
+                                beginSidestepCommit(sidestepSign);
+                            }
+                            return true;
+                        }
+
+                        return false;
+                    };
+
+                    if (m_sidestepCommitTimer > 0.0f)
+                    {
+                        if (hostileMobTryCandidateMove(*ctx.world, m_position, directCandidate, m_halfExtents, candidateFeetPosition))
+                        {
+                            m_directChaseClearTimer += deltaTime;
+                            if (m_directChaseClearTimer >= DIRECT_CHASE_CLEAR_DURATION)
+                            {
+                                m_position = candidateFeetPosition;
+                                clearSidestepCommit();
+                            }
+                            else if (m_committedSidestepDirection != glm::vec3(0.0f))
+                            {
+                                glm::vec3 committedSidestepDirection = m_committedSidestepDirection;
+                                glm::vec3 committedCandidate = m_position + committedSidestepDirection * moveDistance;
+                                if (hostileMobTryCandidateMove(*ctx.world, m_position, committedCandidate, m_halfExtents, candidateFeetPosition))
+                                {
+                                    m_position = candidateFeetPosition;
+                                }
+                                else
+                                {
+                                    clearSidestepCommit();
+                                }
+                            }
+                            else
+                            {
+                                clearSidestepCommit();
+                            }
+                        }
+                        else if (m_committedSidestepDirection != glm::vec3(0.0f))
+                        {
+                            m_directChaseClearTimer = 0.0f;
+                            glm::vec3 committedSidestepDirection = m_committedSidestepDirection;
+                            glm::vec3 committedCandidate = m_position + committedSidestepDirection * moveDistance;
+                            if (hostileMobTryCandidateMove(*ctx.world, m_position, committedCandidate, m_halfExtents, candidateFeetPosition))
+                            {
+                                m_position = candidateFeetPosition;
+                            }
+                            else
+                            {
+                                clearSidestepCommit();
+
+                                glm::vec3 oppositeSidestep = -committedSidestepDirection;
+                                glm::vec3 oppositeCandidate = m_position + oppositeSidestep * moveDistance;
+                                if (hostileMobTryCandidateMove(*ctx.world, m_position, oppositeCandidate, m_halfExtents, candidateFeetPosition))
+                                {
+                                    m_position = candidateFeetPosition;
+                                    beginSidestepCommit(-m_preferredSidestepSign);
+                                }
+                                else
+                                {
+                                    clearSidestepCommit();
+                                }
+                            }
+                        }
+                        else
+                        {
+                            clearSidestepCommit();
+                        }
+                    }
+                    else if (hostileMobTryCandidateMove(*ctx.world, m_position, directCandidate, m_halfExtents, candidateFeetPosition))
                     {
                         m_position = candidateFeetPosition;
+                    }
+                    else
+                    {
+                        // Direct chase failed. Try a deterministic sidestep.
+                        m_directChaseClearTimer = 0.0f;
+                        glm::vec3 preferredCandidate = m_position + hostileMobMakeSidestepDirection(direction, m_preferredSidestepSign) * moveDistance;
+                        if (hostileMobTryCandidateMove(*ctx.world, m_position, preferredCandidate, m_halfExtents, candidateFeetPosition))
+                        {
+                            m_position = candidateFeetPosition;
+                            beginSidestepCommit(m_preferredSidestepSign);
+                        }
+                        else
+                        {
+                            int alternateSign = -m_preferredSidestepSign;
+                            glm::vec3 alternateCandidate = m_position + hostileMobMakeSidestepDirection(direction, alternateSign) * moveDistance;
+                            if (hostileMobTryCandidateMove(*ctx.world, m_position, alternateCandidate, m_halfExtents, candidateFeetPosition))
+                            {
+                                m_position = candidateFeetPosition;
+                                beginSidestepCommit(alternateSign);
+                            }
+                        }
                     }
                 }
             }
