@@ -17,6 +17,16 @@
 
 #include <glm/glm.hpp>
 
+#include <iostream>
+
+namespace
+{
+constexpr float HOSTILE_DESPAWN_DISTANCE = 64.0f;
+constexpr float HOSTILE_DESPAWN_DISTANCE_SQ =
+    HOSTILE_DESPAWN_DISTANCE * HOSTILE_DESPAWN_DISTANCE;
+constexpr float HOSTILE_DESPAWN_DELAY_SECONDS = 10.0f;
+}
+
 // =============================================================================
 // Collision Helpers
 // =============================================================================
@@ -65,9 +75,12 @@ HostileMob::HostileMob(const glm::vec3& position,
     , m_contactDamage(1.0f)
     , m_damageCooldown(1.0f)
     , m_damageCooldownRemaining(0.0f)
+    , m_timeBeyondDespawnDistance(0.0f)
     , m_isChasing(false)
     , m_inContactRange(false)
 {
+    // Ordinary hostile mobs participate in automatic despawning by default.
+    setCanDespawn(true);
 }
 
 // =============================================================================
@@ -84,6 +97,26 @@ void HostileMob::update(float deltaTime, const EntityUpdateContext& ctx)
     float distSq = toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z;
     float radiusSq = m_detectionRadius * m_detectionRadius;
     m_inContactRange = distSq <= CONTACT_RANGE_SQ;
+
+    // Despawn only after the mob has remained beyond the horizontal distance
+    // for one continuous interval. Coming back within range immediately resets
+    // the timer, so several shorter trips away do not add together.
+    if (canDespawn() && distSq > HOSTILE_DESPAWN_DISTANCE_SQ)
+    {
+        m_timeBeyondDespawnDistance += deltaTime;
+
+        if (m_timeBeyondDespawnDistance >= HOSTILE_DESPAWN_DELAY_SECONDS)
+        {
+            requestRemoval();
+            std::cout << "[HostileMob] Despawn requested after 10 seconds beyond 64 blocks."
+                      << std::endl;
+            return;
+        }
+    }
+    else
+    {
+        m_timeBeyondDespawnDistance = 0.0f;
+    }
 
     if (m_damageCooldownRemaining > 0.0f)
     {
