@@ -166,6 +166,35 @@ public:
     void setVelocity(const glm::vec3& vel) { m_velocity = vel; }
 
     /**
+     * @brief Check whether this entity is allowed to despawn automatically.
+     *
+     * Entities are protected from automatic despawning by default. Entity
+     * subclasses that support despawning must enable it explicitly.
+     */
+    bool canDespawn() const { return m_canDespawn; }
+
+    /**
+     * @brief Enable or disable automatic despawning for this entity.
+     *
+     * Future gameplay systems can disable despawning without changing the
+     * entity manager's generic removal logic.
+     */
+    void setCanDespawn(bool value) { m_canDespawn = value; }
+
+    /**
+     * @brief Check whether this entity has asked its owner to remove it.
+     */
+    bool isRemovalRequested() const { return m_removalRequested; }
+
+    /**
+     * @brief Ask EntityManager to remove this entity after updates finish.
+     *
+     * This only marks the entity. EntityManager performs the actual deletion
+     * later so the entity update loop is not invalidated.
+     */
+    void requestRemoval() { m_removalRequested = true; }
+
+    /**
      * @brief Set the world reference for this entity.
      *
      * Entities need access to the World for ground-snapping queries
@@ -183,4 +212,6 @@ protected:
     glm::vec3  m_velocity;     ///< Current velocity in units/sec
     glm::vec3  m_halfExtents;  ///< AABB half-extents for collision (x, y, z)
     World*     m_world;        ///< Non-owning pointer to the World (can be null)
+    bool       m_canDespawn = false;       ///< Whether automatic despawning is allowed
+    bool       m_removalRequested = false; ///< Whether EntityManager should remove this entity
 };

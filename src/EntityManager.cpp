@@ -19,6 +19,7 @@
 #include "Renderer.h"
 #include "TestMob.h"
 
+#include <algorithm>
 #include <iostream>
 
 // =============================================================================
@@ -71,6 +72,13 @@ void EntityManager::updateEntities(float deltaTime)
     {
         entity->update(deltaTime, ctx);
     }
+
+    // Remove entities only after every update has finished. Erasing during the
+    // loop above could invalidate its iterator and skip entities or crash.
+    std::erase_if(m_entities, [](const std::unique_ptr<Entity>& entity)
+    {
+        return entity->isRemovalRequested();
+    });
 }
 
 // =============================================================================

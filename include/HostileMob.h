@@ -78,6 +78,7 @@ private:
     float m_contactDamage;    ///< Damage requested when contact cooldown is ready
     float m_damageCooldown;   ///< Seconds between contact damage requests
     float m_damageCooldownRemaining;  ///< Time until contact damage can be requested again
+    float m_timeBeyondDespawnDistance; ///< Continuous seconds spent farther than the despawn distance
     bool  m_isChasing;        ///< Current state: idle (false) or chase (true)
     bool  m_inContactRange;   ///< True when close enough to the player to "would attack"
 };
