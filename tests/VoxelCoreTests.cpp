@@ -123,14 +123,111 @@ void testWorldMetadataRoundTrip()
 
     expect(WorldManager::createWorld(worldName, expectedSeed),
            "Creating a test world should succeed");
+    expect(!WorldManager::createWorld("  " + worldName + "  ", 987654321),
+           "Creating the same normalized world twice should fail");
 
     WorldInfo info{};
     expect(WorldManager::loadWorldMetadata(worldName, info),
            "Loading test world metadata should succeed");
     expect(info.name == worldName, "Metadata should preserve the world name");
     expect(info.seed == expectedSeed, "Metadata should preserve a signed seed");
+    expect(std::filesystem::exists(WorldManager::getWorldPath(worldName)),
+           "A duplicate create attempt must not remove the original world");
 
     std::filesystem::remove_all(WorldManager::getWorldPath(worldName));
+}
+
+void testWorldNameValidation()
+{
+    std::string normalizedName;
+
+    expect(WorldManager::validateWorldName("Test World_12-Backup", normalizedName),
+           "Letters, digits, spaces, underscores, and hyphens should be valid");
+    expect(normalizedName == "Test World_12-Backup",
+           "A valid world name should remain unchanged");
+
+    expect(WorldManager::validateWorldName(" \t Trimmed World 7 \r\n", normalizedName),
+           "Leading and trailing whitespace should be accepted and trimmed");
+    expect(normalizedName == "Trimmed World 7",
+           "Validation should return the trimmed world name");
+
+    const std::array<std::string, 14> invalidNames{{
+        "",
+        "   \t\r\n",
+        ".",
+        "..",
+        "folder/world",
+        "folder\\world",
+        "invalid:name",
+        "invalid*name",
+        "invalid?name",
+        "invalid\"name",
+        "invalid<name>",
+        "invalid|name",
+        "CON",
+        "lpt1"
+    }};
+
+    for (const std::string& invalidName : invalidNames)
+    {
+        normalizedName = "should be cleared";
+        expect(!WorldManager::validateWorldName(invalidName, normalizedName),
+               "Unsafe world name should be rejected: " + invalidName);
+        expect(normalizedName.empty(),
+               "Failed validation should clear the normalized output");
+    }
+
+    const std::string overlyLongName(WorldManager::MAX_WORLD_NAME_LENGTH + 1, 'A');
+    expect(!WorldManager::validateWorldName(overlyLongName, normalizedName),
+           "A world name longer than the configured limit should be rejected");
+
+    const std::string maximumLengthName(WorldManager::MAX_WORLD_NAME_LENGTH, 'A');
+    expect(WorldManager::validateWorldName(maximumLengthName, normalizedName),
+           "A world name exactly at the configured limit should be accepted");
+}
+
+void testSafeWorldDeletion()
+{
+    const std::string targetWorld = "ctest world delete";
+    const std::string neighboringWorld = "ctest_world_delete_neighbor";
+    const std::string nonWorldDirectory = "ctest_not_a_world";
+
+    std::filesystem::remove_all(WorldManager::getWorldPath(targetWorld));
+    std::filesystem::remove_all(WorldManager::getWorldPath(neighboringWorld));
+    std::filesystem::remove_all(WorldManager::getWorldPath(nonWorldDirectory));
+
+    expect(WorldManager::createWorld(targetWorld, 123),
+           "Preparing the disposable deletion target should succeed");
+    expect(WorldManager::createWorld(neighboringWorld, 456),
+           "Preparing a neighboring world should succeed");
+
+    expect(!WorldManager::deleteWorld("../" + neighboringWorld),
+           "Forward-slash path traversal must be rejected");
+    expect(!WorldManager::deleteWorld("..\\" + neighboringWorld),
+           "Backslash path traversal must be rejected");
+    expect(!WorldManager::deleteWorld("C:\\Windows"),
+           "An arbitrary absolute path must be rejected");
+    expect(WorldManager::isValidWorld(neighboringWorld),
+           "Rejected deletion attempts must not affect neighboring worlds");
+
+    std::filesystem::create_directories(WorldManager::getWorldPath(nonWorldDirectory));
+    expect(!WorldManager::deleteWorld(nonWorldDirectory),
+           "A direct child without world.meta must not be deleted");
+    expect(std::filesystem::exists(WorldManager::getWorldPath(nonWorldDirectory)),
+           "Rejected non-world directories must remain on disk");
+
+    expect(WorldManager::deleteWorld("  " + targetWorld + "  "),
+           "A valid disposable world should delete after name trimming");
+    expect(!std::filesystem::exists(WorldManager::getWorldPath(targetWorld)),
+           "Successful deletion should remove the target world directory");
+    expect(WorldManager::isValidWorld(neighboringWorld),
+           "Deleting one world must not delete its neighbor");
+    expect(!WorldManager::deleteWorld(targetWorld),
+           "Deleting an already removed world should fail safely");
+
+    expect(WorldManager::deleteWorld(neighboringWorld),
+           "The neighboring disposable world should clean up through deleteWorld");
+    std::filesystem::remove_all(WorldManager::getWorldPath(nonWorldDirectory));
 }
 
 void generateChunkAt(Chunk& chunk,
@@ -209,6 +306,8 @@ int main()
     testChunkSerializationRoundTrip();
     testFailedLoadDoesNotChangeDestination();
     testWorldMetadataRoundTrip();
+    testWorldNameValidation();
+    testSafeWorldDeletion();
     testSeededTerrainGeneration();
 
     // CTest gives this executable a private working directory, so removing the
