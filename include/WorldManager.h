@@ -1,13 +1,15 @@
 // =============================================================================
 // WorldManager.h
 // =============================================================================
-// Purpose: Manages world discovery, creation, and loading.
+// Purpose: Manages world discovery, creation, deletion, and loading.
 //
 // This class provides:
-//   1. getAvailableWorlds() - Scans saves/ directory for valid worlds
-//   2. createWorld()        - Creates a new world with metadata
-//   3. saveWorldMetadata()  - Saves/updates world metadata
-//   4. loadWorldMetadata()  - Loads world metadata from disk
+//   1. validateWorldName()  - Trims and validates safe folder names
+//   2. getAvailableWorlds() - Scans saves/ directory for valid worlds
+//   3. createWorld()        - Creates a new world with metadata
+//   4. deleteWorld()        - Safely deletes one valid saved world
+//   5. saveWorldMetadata()  - Saves/updates world metadata
+//   6. loadWorldMetadata()  - Loads world metadata from disk
 //
 // World management is separated from chunk serialization logic.
 // WorldManager owns world.meta, while ChunkSerializer owns chunk and player
@@ -18,6 +20,8 @@
 
 #include "WorldConfig.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -51,6 +55,28 @@ struct WorldInfo
 class WorldManager
 {
 public:
+    // =========================================================================
+    // World Name Validation
+    // =========================================================================
+
+    /** @brief Maximum world-folder name length after whitespace is trimmed. */
+    static constexpr std::size_t MAX_WORLD_NAME_LENGTH = 64;
+
+    /**
+     * @brief Trim and validate a world name before using it as a folder name.
+     *
+     * Valid names contain only ASCII letters, digits, spaces, underscores, and
+     * hyphens. Leading and trailing whitespace is removed. Windows reserved
+     * device names such as CON and COM1 are rejected as well.
+     *
+     * @param worldName          User-provided world name.
+     * @param normalizedWorldName [out] Trimmed name when validation succeeds;
+     *                            cleared when validation fails.
+     * @return true if the normalized name is safe to use.
+     */
+    static bool validateWorldName(const std::string& worldName,
+                                  std::string& normalizedWorldName);
+
     // =========================================================================
     // World Discovery
     // =========================================================================
@@ -97,6 +123,23 @@ public:
      */
     static bool createWorld(const std::string& worldName,
                             int seed = DEFAULT_WORLD_SEED);
+
+    // =========================================================================
+    // World Deletion
+    // =========================================================================
+
+    /**
+     * @brief Safely delete one valid world directly below the saves directory.
+     *
+     * The name is normalized and validated first. The resolved target must be
+     * a real, non-symlinked directory whose parent is exactly saves/ and which
+     * contains a regular world.meta file. These checks prevent path traversal
+     * and accidental deletion of arbitrary paths.
+     *
+     * @param worldName Name of the world to delete.
+     * @return true if the world directory was deleted successfully.
+     */
+    static bool deleteWorld(const std::string& worldName);
 
     // =========================================================================
     // World Metadata

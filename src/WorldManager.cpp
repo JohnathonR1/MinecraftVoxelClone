@@ -4,8 +4,10 @@
 // Implementation of the WorldManager class.
 //
 // This file handles:
+//   - Validating world names before they become directory names
 //   - Scanning the saves/ directory for valid world folders
 //   - Creating new worlds with proper directory structure
+//   - Safely deleting valid direct children of the saves/ directory
 //   - Saving and loading world metadata (world.meta)
 //   - Backward compatibility with V1 world.meta format
 //
@@ -42,6 +44,112 @@
 #include <cstring>
 #include <chrono>
 #include <algorithm>
+#include <cctype>
+#include <utility>
+
+namespace
+{
+/**
+ * @brief Check names that Windows reserves for built-in devices.
+ *
+ * These names contain only letters and digits, so the normal character check
+ * would accept them even though Windows cannot use them as directory names.
+ */
+bool isWindowsReservedName(const std::string& worldName)
+{
+    std::string uppercaseName = worldName;
+    for (char& character : uppercaseName)
+    {
+        if (character >= 'a' && character <= 'z')
+        {
+            character = static_cast<char>(character - ('a' - 'A'));
+        }
+    }
+
+    if (uppercaseName == "CON" || uppercaseName == "PRN" ||
+        uppercaseName == "AUX" || uppercaseName == "NUL")
+    {
+        return true;
+    }
+
+    if (uppercaseName.length() == 4)
+    {
+        const std::string prefix = uppercaseName.substr(0, 3);
+        const char number = uppercaseName[3];
+        if ((prefix == "COM" || prefix == "LPT") &&
+            number >= '1' && number <= '9')
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+}
+
+// =============================================================================
+// World Name Validation
+// =============================================================================
+
+bool WorldManager::validateWorldName(const std::string& worldName,
+                                     std::string& normalizedWorldName)
+{
+    normalizedWorldName.clear();
+
+    // Find the first and last non-whitespace characters. Casting to unsigned
+    // char keeps std::isspace well-defined for every possible input byte.
+    auto firstCharacter = std::find_if_not(
+        worldName.begin(), worldName.end(),
+        [](unsigned char character) { return std::isspace(character) != 0; });
+
+    if (firstCharacter == worldName.end())
+    {
+        return false;
+    }
+
+    auto lastCharacter = std::find_if_not(
+        worldName.rbegin(), worldName.rend(),
+        [](unsigned char character) { return std::isspace(character) != 0; }).base();
+
+    std::string trimmedName(firstCharacter, lastCharacter);
+    if (trimmedName.empty() || trimmedName.length() > MAX_WORLD_NAME_LENGTH)
+    {
+        return false;
+    }
+
+    // Dots are not in the allowed character set, but keeping this explicit
+    // makes the traversal rule obvious to future menu code.
+    if (trimmedName == "." || trimmedName == "..")
+    {
+        return false;
+    }
+
+    for (char character : trimmedName)
+    {
+        const bool isLetter = (character >= 'A' && character <= 'Z') ||
+                              (character >= 'a' && character <= 'z');
+        const bool isDigit = character >= '0' && character <= '9';
+        const bool isAllowedPunctuation = character == ' ' ||
+                                          character == '_' ||
+                                          character == '-';
+
+        // This small allow-list automatically rejects path separators,
+        // control characters, and Windows-invalid characters such as
+        // < > : " / \\ | ? *.
+        if (!isLetter && !isDigit && !isAllowedPunctuation)
+        {
+            return false;
+        }
+    }
+
+    if (isWindowsReservedName(trimmedName))
+    {
+        return false;
+    }
+
+    normalizedWorldName = std::move(trimmedName);
+    return true;
+}
 
 // =============================================================================
 // World Discovery
@@ -110,10 +218,21 @@ bool WorldManager::isValidWorld(const std::string& worldName)
 
 bool WorldManager::createWorld(const std::string& worldName, int seed)
 {
-    // Check if the world already exists
-    if (isValidWorld(worldName))
+    std::string normalizedWorldName;
+    if (!validateWorldName(worldName, normalizedWorldName))
     {
-        std::cout << "[WORLD MGR] Warning: World \"" << worldName
+        std::cerr << "[WORLD MGR] Invalid world name. Use 1-64 letters, digits, "
+                     "spaces, underscores, or hyphens." << std::endl;
+        return false;
+    }
+
+    const std::string worldPath = getWorldPath(normalizedWorldName);
+
+    // Reject any existing path, even if it is not a valid world. This avoids
+    // placing world data inside a directory that the game did not create.
+    if (std::filesystem::exists(worldPath))
+    {
+        std::cout << "[WORLD MGR] Warning: World \"" << normalizedWorldName
                   << "\" already exists. Not overwriting." << std::endl;
         return false;
     }
@@ -121,7 +240,7 @@ bool WorldManager::createWorld(const std::string& worldName, int seed)
     // Create the directory structure
     try
     {
-        std::filesystem::create_directories(getWorldPath(worldName) + "/chunks");
+        std::filesystem::create_directories(worldPath + "/chunks");
     }
     catch (const std::exception& e)
     {
@@ -130,16 +249,97 @@ bool WorldManager::createWorld(const std::string& worldName, int seed)
     }
 
     // Save world metadata
-    if (!saveWorldMetadata(worldName, seed, 0))
+    if (!saveWorldMetadata(normalizedWorldName, seed, 0))
     {
-        std::cerr << "[WORLD MGR] Failed to save world metadata for \"" << worldName << "\"" << std::endl;
+        std::cerr << "[WORLD MGR] Failed to save world metadata for \""
+                  << normalizedWorldName << "\"" << std::endl;
         return false;
     }
 
-    std::cout << "[WORLD MGR] Created new world: \"" << worldName
+    std::cout << "[WORLD MGR] Created new world: \"" << normalizedWorldName
               << "\" (seed: " << seed << ")" << std::endl;
 
     return true;
+}
+
+// =============================================================================
+// World Deletion
+// =============================================================================
+
+bool WorldManager::deleteWorld(const std::string& worldName)
+{
+    std::string normalizedWorldName;
+    if (!validateWorldName(worldName, normalizedWorldName))
+    {
+        std::cerr << "[WORLD MGR] Refusing to delete an invalid world name."
+                  << std::endl;
+        return false;
+    }
+
+    namespace fs = std::filesystem;
+
+    try
+    {
+        const fs::path savesPath = fs::absolute(fs::path(SAVES_DIR)).lexically_normal();
+        const fs::path worldPath = (savesPath / normalizedWorldName).lexically_normal();
+
+        // The lexical check is intentionally separate from name validation.
+        // Deletion remains safe even if validation rules change in the future.
+        if (worldPath.parent_path() != savesPath ||
+            worldPath.filename() != fs::path(normalizedWorldName))
+        {
+            std::cerr << "[WORLD MGR] Refusing to delete a path outside saves/."
+                      << std::endl;
+            return false;
+        }
+
+        if (!fs::exists(worldPath) || !fs::is_directory(worldPath))
+        {
+            return false;
+        }
+
+        // Never follow a directory symlink or junction to another location.
+        if (fs::is_symlink(fs::symlink_status(worldPath)))
+        {
+            std::cerr << "[WORLD MGR] Refusing to delete a symlinked world."
+                      << std::endl;
+            return false;
+        }
+
+        const fs::path canonicalSavesPath = fs::weakly_canonical(savesPath);
+        const fs::path canonicalWorldPath = fs::weakly_canonical(worldPath);
+        if (canonicalWorldPath.parent_path() != canonicalSavesPath)
+        {
+            std::cerr << "[WORLD MGR] Refusing to delete a resolved path outside saves/."
+                      << std::endl;
+            return false;
+        }
+
+        const fs::path metadataPath = worldPath / "world.meta";
+        if (!fs::is_regular_file(metadataPath))
+        {
+            std::cerr << "[WORLD MGR] Refusing to delete a directory without world.meta."
+                      << std::endl;
+            return false;
+        }
+
+        const std::uintmax_t removedEntryCount = fs::remove_all(worldPath);
+        if (removedEntryCount == 0 || fs::exists(worldPath))
+        {
+            return false;
+        }
+
+        std::cout << "[WORLD MGR] Deleted world: \"" << normalizedWorldName
+                  << "\"" << std::endl;
+        return true;
+    }
+    catch (const std::exception& exception)
+    {
+        std::cerr << "[WORLD MGR] Failed to delete world \""
+                  << normalizedWorldName << "\": " << exception.what()
+                  << std::endl;
+        return false;
+    }
 }
 
 // =============================================================================
