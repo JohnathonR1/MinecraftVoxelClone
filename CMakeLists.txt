@@ -67,6 +67,7 @@ set(HEADERS
     include/Camera.h
     include/Shader.h
     include/Renderer.h
+    include/BitmapFont5x7.h
     include/Block.h
     include/ChunkConstants.h
     include/Chunk.h

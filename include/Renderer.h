@@ -27,6 +27,9 @@
 
 #pragma once
 
+#include <string>
+#include <vector>
+
 #include <glm/glm.hpp>
 #include "Block.h"
 #include "Tool.h"
@@ -197,6 +200,24 @@ public:
     void renderDeathPrompt();
 
     /**
+     * @brief Render one complete, non-interactive menu screen.
+     *
+     * Draws a dark backdrop, centered panel, title, up to five option rows,
+     * a highlight behind the selected row, and an optional status message.
+     * The method only renders the supplied state; input and menu behavior stay
+     * outside Renderer.
+     *
+     * @param title         Heading displayed at the top of the panel.
+     * @param rows          Option labels to display, up to five visible rows.
+     * @param selectedRow   Zero-based highlighted row, or an invalid index for none.
+     * @param statusMessage Optional message displayed along the panel bottom.
+     */
+    void renderMenuScreen(const std::string& title,
+                          const std::vector<std::string>& rows,
+                          int selectedRow,
+                          const std::string& statusMessage = "");
+
+    /**
      * @brief Render statistics overlay in the top-left corner of the screen.
      *
      * Displays three values:
@@ -304,6 +325,12 @@ private:
      */
     void destroyOverlayShader();
 
+    /** @brief Create the reusable VAO/VBO used by solid menu geometry. */
+    void initMenuUI();
+
+    /** @brief Destroy the reusable menu geometry buffers. */
+    void destroyMenuUI();
+
     /**
      * @brief Initialize the ghost block VAO and VBO.
      *
@@ -362,6 +389,10 @@ private:
     // =========================================================================
 
     unsigned int m_overlayShader;   ///< Shader program for overlay rendering
+
+    // Reusable dynamic buffers for menu panels, rows, and bitmap text.
+    unsigned int m_menuVAO;
+    unsigned int m_menuVBO;
 
     // =========================================================================
     // Ghost Block Resources
