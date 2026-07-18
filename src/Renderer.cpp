@@ -22,6 +22,7 @@
 #include "ChunkMesh.h"
 #include "BlockTextureAtlas.h"
 #include "AtlasData.h"
+#include "BitmapFont5x7.h"
 
 #include <glad/glad.h>
 
@@ -29,6 +30,107 @@
 #include <string>
 #include <vector>
 #include <cmath>
+#include <algorithm>
+#include <iterator>
+
+namespace
+{
+constexpr int UI_VERTEX_COMPONENTS = 3;
+
+void appendUIRectangle(std::vector<float>& vertices,
+                       float left, float top, float right, float bottom)
+{
+    const float rectangleVertices[] = {
+        left,  bottom, 0.0f,
+        right, bottom, 0.0f,
+        right, top,    0.0f,
+        left,  bottom, 0.0f,
+        right, top,    0.0f,
+        left,  top,    0.0f
+    };
+
+    vertices.insert(vertices.end(),
+                    std::begin(rectangleVertices),
+                    std::end(rectangleVertices));
+}
+
+float measureBitmapText(const std::string& text, float pixelSize)
+{
+    if (text.empty())
+    {
+        return 0.0f;
+    }
+
+    const std::size_t logicalPixelWidth =
+        (text.length() - 1) * BitmapFont5x7::GLYPH_ADVANCE +
+        BitmapFont5x7::GLYPH_WIDTH;
+    return static_cast<float>(logicalPixelWidth) * pixelSize;
+}
+
+std::string fitBitmapText(const std::string& text,
+                          float pixelSize,
+                          float maximumWidth)
+{
+    if (measureBitmapText(text, pixelSize) <= maximumWidth)
+    {
+        return text;
+    }
+
+    constexpr const char* ELLIPSIS = "...";
+    if (measureBitmapText(ELLIPSIS, pixelSize) > maximumWidth)
+    {
+        return "";
+    }
+
+    for (std::size_t characterCount = text.length(); characterCount > 0; --characterCount)
+    {
+        std::string candidate = text.substr(0, characterCount) + ELLIPSIS;
+        if (measureBitmapText(candidate, pixelSize) <= maximumWidth)
+        {
+            return candidate;
+        }
+    }
+
+    return ELLIPSIS;
+}
+
+void appendBitmapText(std::vector<float>& vertices,
+                      const std::string& text,
+                      float left,
+                      float top,
+                      float pixelSize)
+{
+    float characterLeft = left;
+
+    for (char character : text)
+    {
+        const BitmapFont5x7::Glyph glyph = BitmapFont5x7::getGlyph(character);
+
+        for (int row = 0; row < BitmapFont5x7::GLYPH_HEIGHT; ++row)
+        {
+            for (int column = 0; column < BitmapFont5x7::GLYPH_WIDTH; ++column)
+            {
+                const int bitIndex = BitmapFont5x7::GLYPH_WIDTH - 1 - column;
+                const bool pixelIsFilled = (glyph[row] & (1u << bitIndex)) != 0;
+                if (!pixelIsFilled)
+                {
+                    continue;
+                }
+
+                const float pixelLeft = characterLeft + column * pixelSize;
+                const float pixelTop = top - row * pixelSize;
+                appendUIRectangle(vertices,
+                                  pixelLeft,
+                                  pixelTop,
+                                  pixelLeft + pixelSize,
+                                  pixelTop - pixelSize);
+            }
+        }
+
+        characterLeft += BitmapFont5x7::GLYPH_ADVANCE * pixelSize;
+    }
+}
+}
 
 // =============================================================================
 // FPS Counter Shader Source (embedded as raw strings)
@@ -218,6 +320,8 @@ Renderer::Renderer(Window* window)
     , m_crosshairVBO(0)
     , m_crosshairShader(0)
     , m_overlayShader(0)
+    , m_menuVAO(0)
+    , m_menuVBO(0)
     , m_ghostVAO(0)
     , m_ghostVBO(0)
     , m_ghostIndexCount(0)
@@ -237,6 +341,7 @@ Renderer::~Renderer()
     m_shader = nullptr;
 
     destroyCrosshair();
+    destroyMenuUI();
     destroyOverlayShader();
     destroyGhostBlock();
     destroyTextureAtlas();
@@ -302,6 +407,9 @@ bool Renderer::initialize()
     // --- Initialize the overlay shader ---
     initOverlayShader();
 
+    // --- Initialize reusable buffers for menu panels and bitmap text ---
+    initMenuUI();
+
     // --- Initialize the ghost block ---
     initGhostBlock();
 
@@ -332,6 +440,204 @@ void Renderer::clear()
     // Clear both the color buffer (pixels) and the depth buffer (z-buffer)
     // This must be called ONCE per frame before any renderMesh() calls.
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+// =============================================================================
+// Bitmap Menu Rendering
+// =============================================================================
+
+void Renderer::renderMenuScreen(const std::string& title,
+                                const std::vector<std::string>& rows,
+                                int selectedRow,
+                                const std::string& statusMessage)
+{
+    if (m_overlayShader == 0 || m_menuVAO == 0 || m_menuVBO == 0)
+    {
+        return;
+    }
+
+    int framebufferWidth = 0;
+    int framebufferHeight = 0;
+    m_window->getFramebufferSize(framebufferWidth, framebufferHeight);
+    if (framebufferWidth <= 0 || framebufferHeight <= 0)
+    {
+        return;
+    }
+
+    const float aspect = static_cast<float>(framebufferWidth) /
+                         static_cast<float>(framebufferHeight);
+    const glm::mat4 uiProjection = glm::ortho(
+        -aspect, aspect, -1.0f, 1.0f, -1.0f, 1.0f);
+    const glm::mat4 identity(1.0f);
+
+    // Menu rendering temporarily changes common OpenGL state. Save the exact
+    // previous values so this preview cannot disturb later gameplay rendering.
+    const GLboolean depthTestWasEnabled = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean cullFaceWasEnabled = glIsEnabled(GL_CULL_FACE);
+    const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
+    GLboolean previousDepthMask = GL_TRUE;
+    GLint previousProgram = 0;
+    GLint previousVAO = 0;
+    GLint previousArrayBuffer = 0;
+    GLint previousBlendSourceRGB = 0;
+    GLint previousBlendDestinationRGB = 0;
+    GLint previousBlendSourceAlpha = 0;
+    GLint previousBlendDestinationAlpha = 0;
+
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &previousDepthMask);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVAO);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previousArrayBuffer);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &previousBlendSourceRGB);
+    glGetIntegerv(GL_BLEND_DST_RGB, &previousBlendDestinationRGB);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &previousBlendSourceAlpha);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &previousBlendDestinationAlpha);
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glUseProgram(m_overlayShader);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uModel"),
+                      1, GL_FALSE, &identity[0][0]);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uView"),
+                      1, GL_FALSE, &identity[0][0]);
+    glUniformMatrix4fv(glGetUniformLocation(m_overlayShader, "uProjection"),
+                      1, GL_FALSE, &uiProjection[0][0]);
+
+    glBindVertexArray(m_menuVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_menuVBO);
+
+    auto drawBatch = [&](const std::vector<float>& vertices, const glm::vec4& color)
+    {
+        if (vertices.empty())
+        {
+            return;
+        }
+
+        glBufferData(GL_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+                     vertices.data(),
+                     GL_STREAM_DRAW);
+        glUniform4f(glGetUniformLocation(m_overlayShader, "uColor"),
+                    color.r, color.g, color.b, color.a);
+        glDrawArrays(GL_TRIANGLES,
+                     0,
+                     static_cast<GLsizei>(vertices.size() / UI_VERTEX_COMPONENTS));
+    };
+
+    constexpr float PANEL_TOP = 0.78f;
+    constexpr float PANEL_BOTTOM = -0.78f;
+    constexpr float PANEL_HORIZONTAL_MARGIN = 0.08f;
+    const float panelHalfWidth = std::min(
+        0.82f, std::max(0.30f, aspect - PANEL_HORIZONTAL_MARGIN));
+    const float panelLeft = -panelHalfWidth;
+    const float panelRight = panelHalfWidth;
+    const float panelInnerWidth = panelRight - panelLeft - 0.18f;
+
+    std::vector<float> vertices;
+    vertices.reserve(4096);
+
+    // A gentle full-screen dim makes the centered panel readable without
+    // overpowering the existing blue clear color.
+    appendUIRectangle(vertices, -aspect, 1.0f, aspect, -1.0f);
+    drawBatch(vertices, glm::vec4(0.02f, 0.03f, 0.05f, 0.28f));
+
+    vertices.clear();
+    appendUIRectangle(vertices, panelLeft, PANEL_TOP, panelRight, PANEL_BOTTOM);
+    drawBatch(vertices, glm::vec4(0.07f, 0.09f, 0.13f, 0.93f));
+
+    constexpr std::size_t MAX_VISIBLE_ROWS = 5;
+    constexpr float FIRST_ROW_TOP = 0.33f;
+    constexpr float ROW_HEIGHT = 0.16f;
+    constexpr float ROW_STEP = 0.19f;
+    constexpr float ROW_SIDE_MARGIN = 0.09f;
+    const std::size_t visibleRowCount = std::min(rows.size(), MAX_VISIBLE_ROWS);
+
+    // Draw every normal row in one gray batch, then draw the selected row in
+    // a second color batch on top.
+    vertices.clear();
+    for (std::size_t rowIndex = 0; rowIndex < visibleRowCount; ++rowIndex)
+    {
+        const float rowTop = FIRST_ROW_TOP - static_cast<float>(rowIndex) * ROW_STEP;
+        appendUIRectangle(vertices,
+                          panelLeft + ROW_SIDE_MARGIN,
+                          rowTop,
+                          panelRight - ROW_SIDE_MARGIN,
+                          rowTop - ROW_HEIGHT);
+    }
+    drawBatch(vertices, glm::vec4(0.14f, 0.16f, 0.20f, 0.88f));
+
+    if (selectedRow >= 0 &&
+        static_cast<std::size_t>(selectedRow) < visibleRowCount)
+    {
+        const float selectedTop =
+            FIRST_ROW_TOP - static_cast<float>(selectedRow) * ROW_STEP;
+        vertices.clear();
+        appendUIRectangle(vertices,
+                          panelLeft + ROW_SIDE_MARGIN,
+                          selectedTop,
+                          panelRight - ROW_SIDE_MARGIN,
+                          selectedTop - ROW_HEIGHT);
+        drawBatch(vertices, glm::vec4(0.22f, 0.43f, 0.70f, 0.96f));
+    }
+
+    constexpr float TITLE_PIXEL_SIZE = 0.024f;
+    const std::string fittedTitle = fitBitmapText(
+        title, TITLE_PIXEL_SIZE, panelInnerWidth);
+    const float titleLeft = -measureBitmapText(fittedTitle, TITLE_PIXEL_SIZE) * 0.5f;
+    vertices.clear();
+    appendBitmapText(vertices, fittedTitle, titleLeft, 0.68f, TITLE_PIXEL_SIZE);
+    drawBatch(vertices, glm::vec4(0.96f, 0.90f, 0.65f, 1.0f));
+
+    constexpr float ROW_PIXEL_SIZE = 0.0145f;
+    vertices.clear();
+    for (std::size_t rowIndex = 0; rowIndex < visibleRowCount; ++rowIndex)
+    {
+        const float rowTop = FIRST_ROW_TOP - static_cast<float>(rowIndex) * ROW_STEP;
+        const float textHeight = BitmapFont5x7::GLYPH_HEIGHT * ROW_PIXEL_SIZE;
+        const float textTop = rowTop - (ROW_HEIGHT - textHeight) * 0.5f;
+        const std::string fittedRow = fitBitmapText(
+            rows[rowIndex], ROW_PIXEL_SIZE, panelInnerWidth - 0.08f);
+        appendBitmapText(vertices,
+                         fittedRow,
+                         panelLeft + ROW_SIDE_MARGIN + 0.04f,
+                         textTop,
+                         ROW_PIXEL_SIZE);
+    }
+    drawBatch(vertices, glm::vec4(0.94f, 0.96f, 1.0f, 1.0f));
+
+    if (!statusMessage.empty())
+    {
+        constexpr float STATUS_PIXEL_SIZE = 0.0115f;
+        const std::string fittedStatus = fitBitmapText(
+            statusMessage, STATUS_PIXEL_SIZE, panelInnerWidth);
+        const float statusLeft =
+            -measureBitmapText(fittedStatus, STATUS_PIXEL_SIZE) * 0.5f;
+        vertices.clear();
+        appendBitmapText(vertices,
+                         fittedStatus,
+                         statusLeft,
+                         -0.65f,
+                         STATUS_PIXEL_SIZE);
+        drawBatch(vertices, glm::vec4(0.68f, 0.73f, 0.82f, 1.0f));
+    }
+
+    // Restore the exact state that was active before the menu draw.
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<unsigned int>(previousArrayBuffer));
+    glBindVertexArray(static_cast<unsigned int>(previousVAO));
+    glUseProgram(static_cast<unsigned int>(previousProgram));
+    glBlendFuncSeparate(static_cast<GLenum>(previousBlendSourceRGB),
+                        static_cast<GLenum>(previousBlendDestinationRGB),
+                        static_cast<GLenum>(previousBlendSourceAlpha),
+                        static_cast<GLenum>(previousBlendDestinationAlpha));
+    glDepthMask(previousDepthMask);
+
+    if (depthTestWasEnabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (cullFaceWasEnabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+    if (blendWasEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
 }
 
 void Renderer::renderMesh(const Camera* camera, const ChunkMesh* mesh, const glm::vec3& visualBobOffset)
@@ -690,6 +996,44 @@ void Renderer::destroyOverlayShader()
     {
         glDeleteProgram(m_overlayShader);
         m_overlayShader = 0;
+    }
+}
+
+// =============================================================================
+// Reusable Menu UI Buffers
+// =============================================================================
+
+void Renderer::initMenuUI()
+{
+    glGenVertexArrays(1, &m_menuVAO);
+    glGenBuffers(1, &m_menuVBO);
+
+    glBindVertexArray(m_menuVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, m_menuVBO);
+    glBufferData(GL_ARRAY_BUFFER, 0, nullptr, GL_STREAM_DRAW);
+    glVertexAttribPointer(0,
+                          UI_VERTEX_COMPONENTS,
+                          GL_FLOAT,
+                          GL_FALSE,
+                          UI_VERTEX_COMPONENTS * sizeof(float),
+                          nullptr);
+    glEnableVertexAttribArray(0);
+
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+}
+
+void Renderer::destroyMenuUI()
+{
+    if (m_menuVBO != 0)
+    {
+        glDeleteBuffers(1, &m_menuVBO);
+        m_menuVBO = 0;
+    }
+    if (m_menuVAO != 0)
+    {
+        glDeleteVertexArrays(1, &m_menuVAO);
+        m_menuVAO = 0;
     }
 }
 

@@ -575,6 +575,17 @@ int main()
         return -1;
     }
 
+    // Render one static frame to exercise the real menu drawing path while
+    // the existing console world selector remains authoritative. A future
+    // milestone will replace this preview with an interactive window loop.
+    renderer.clear();
+    renderer.renderMenuScreen(
+        "MAIN MENU",
+        {"SINGLE PLAYER", "NEW WORLD", "Test World_1-2"},
+        0,
+        "MENU RENDER PREVIEW");
+    window->swapBuffers();
+
     // =========================================================================
     // World Discovery & Selection
     // =========================================================================
