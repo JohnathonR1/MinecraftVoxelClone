@@ -78,6 +78,7 @@
 #include <sstream>
 #include <string>
 #include <array>
+#include <thread>
 
 // =============================================================================
 // Constants
@@ -520,6 +521,370 @@ static void savePlayerData(const World& world, const Camera& camera, const glm::
 }
 
 // =============================================================================
+// Helper: Keyboard-only startup menu
+// =============================================================================
+
+namespace
+{
+constexpr std::size_t MENU_VISIBLE_WORLD_ROWS = 5;
+
+enum class MenuState
+{
+    MainMenu,
+    WorldSelect,
+    CreateWorld,
+    ConfirmDelete
+};
+
+bool isAllowedWorldNameCharacter(unsigned int codepoint)
+{
+    const bool isLetter =
+        (codepoint >= static_cast<unsigned int>('A') &&
+         codepoint <= static_cast<unsigned int>('Z')) ||
+        (codepoint >= static_cast<unsigned int>('a') &&
+         codepoint <= static_cast<unsigned int>('z'));
+    const bool isDigit =
+        codepoint >= static_cast<unsigned int>('0') &&
+        codepoint <= static_cast<unsigned int>('9');
+
+    return isLetter || isDigit || codepoint == static_cast<unsigned int>(' ') ||
+           codepoint == static_cast<unsigned int>('_') ||
+           codepoint == static_cast<unsigned int>('-');
+}
+
+int generateRandomWorldSeed()
+{
+    static std::random_device seedSource;
+    static std::mt19937 generator(seedSource());
+    static std::uniform_int_distribution<int> distribution(1, 2147483647);
+    return distribution(generator);
+}
+
+void clampWorldSelection(const std::vector<WorldInfo>& worlds,
+                         std::size_t& selectedIndex,
+                         std::size_t& firstVisibleIndex)
+{
+    if (worlds.empty())
+    {
+        selectedIndex = 0;
+        firstVisibleIndex = 0;
+        return;
+    }
+
+    selectedIndex = std::min(selectedIndex, worlds.size() - 1);
+
+    // Move the five-row window only when the selection would leave it.
+    if (selectedIndex < firstVisibleIndex)
+    {
+        firstVisibleIndex = selectedIndex;
+    }
+    else if (selectedIndex >= firstVisibleIndex + MENU_VISIBLE_WORLD_ROWS)
+    {
+        firstVisibleIndex = selectedIndex - MENU_VISIBLE_WORLD_ROWS + 1;
+    }
+
+    const std::size_t largestFirstVisible =
+        worlds.size() > MENU_VISIBLE_WORLD_ROWS
+            ? worlds.size() - MENU_VISIBLE_WORLD_ROWS
+            : 0;
+    firstVisibleIndex = std::min(firstVisibleIndex, largestFirstVisible);
+}
+
+/**
+ * @brief Run the startup menu and return one safe world folder name.
+ *
+ * This loop owns only pre-game choices. Once a world has been selected, main()
+ * continues through the existing metadata, World, player, and gameplay setup.
+ */
+bool runWorldSelectionMenu(Window& window,
+                           InputManager& input,
+                           Renderer& renderer,
+                           std::string& selectedWorldName)
+{
+    MenuState state = MenuState::MainMenu;
+    std::vector<WorldInfo> worlds;
+    std::size_t selectedIndex = 0;
+    std::size_t firstVisibleIndex = 0;
+    std::string createWorldName;
+    std::string pendingDeleteWorldName;
+    std::string statusMessage;
+    bool worldChosen = false;
+
+    auto refreshWorlds = [&]()
+    {
+        // WorldManager already returns the list with the most recent world first.
+        worlds = WorldManager::getAvailableWorlds();
+        clampWorldSelection(worlds, selectedIndex, firstVisibleIndex);
+    };
+
+    // InputManager is constructed in gameplay mode, so explicitly release the
+    // cursor before showing any menu screen.
+    input.setCursorCaptured(false);
+
+    while (!window.shouldClose() && !worldChosen)
+    {
+        window.pollEvents();
+        input.update();
+
+        // Always drain this queue. For example, the N used to open Create World
+        // must not become the first character in the editable name next frame.
+        const std::vector<unsigned int> typedCharacters =
+            input.consumeTypedCharacters();
+
+        switch (state)
+        {
+            case MenuState::MainMenu:
+            {
+                if (input.isKeyJustPressed(GLFW_KEY_ENTER))
+                {
+                    refreshWorlds();
+                    statusMessage.clear();
+                    state = MenuState::WorldSelect;
+                }
+                break;
+            }
+
+            case MenuState::WorldSelect:
+            {
+                if (input.isKeyJustPressed(GLFW_KEY_ESCAPE))
+                {
+                    statusMessage.clear();
+                    state = MenuState::MainMenu;
+                }
+                else if (input.isKeyJustPressed(GLFW_KEY_N))
+                {
+                    createWorldName.clear();
+                    statusMessage.clear();
+                    state = MenuState::CreateWorld;
+                }
+                else if (input.isKeyJustPressed(GLFW_KEY_UP))
+                {
+                    if (!worlds.empty() && selectedIndex > 0)
+                    {
+                        --selectedIndex;
+                    }
+                    clampWorldSelection(worlds, selectedIndex, firstVisibleIndex);
+                    statusMessage.clear();
+                }
+                else if (input.isKeyJustPressed(GLFW_KEY_DOWN))
+                {
+                    if (!worlds.empty() && selectedIndex + 1 < worlds.size())
+                    {
+                        ++selectedIndex;
+                    }
+                    clampWorldSelection(worlds, selectedIndex, firstVisibleIndex);
+                    statusMessage.clear();
+                }
+                else if (input.isKeyJustPressed(GLFW_KEY_BACKSPACE))
+                {
+                    if (!worlds.empty())
+                    {
+                        pendingDeleteWorldName = worlds[selectedIndex].name;
+                        statusMessage.clear();
+                        state = MenuState::ConfirmDelete;
+                    }
+                }
+                else if (input.isKeyJustPressed(GLFW_KEY_ENTER))
+                {
+                    if (!worlds.empty())
+                    {
+                        selectedWorldName = worlds[selectedIndex].name;
+                        worldChosen = true;
+                        std::cout << "[WORLD] Selected world: "
+                                  << selectedWorldName << std::endl;
+                    }
+                    else
+                    {
+                        statusMessage = "NO WORLD SELECTED - PRESS N";
+                    }
+                }
+                break;
+            }
+
+            case MenuState::CreateWorld:
+            {
+                if (input.isKeyJustPressed(GLFW_KEY_ESCAPE))
+                {
+                    createWorldName.clear();
+                    statusMessage.clear();
+                    state = MenuState::WorldSelect;
+                    break;
+                }
+
+                for (unsigned int codepoint : typedCharacters)
+                {
+                    if (isAllowedWorldNameCharacter(codepoint))
+                    {
+                        if (createWorldName.size() < WorldManager::MAX_WORLD_NAME_LENGTH)
+                        {
+                            createWorldName.push_back(static_cast<char>(codepoint));
+                            statusMessage.clear();
+                        }
+                        else
+                        {
+                            statusMessage = "WORLD NAME IS TOO LONG";
+                        }
+                    }
+                    else
+                    {
+                        statusMessage = "USE LETTERS DIGITS SPACE _ -";
+                    }
+                }
+
+                if (input.isKeyJustPressed(GLFW_KEY_BACKSPACE) &&
+                    !createWorldName.empty())
+                {
+                    createWorldName.pop_back();
+                    statusMessage.clear();
+                }
+
+                if (input.isKeyJustPressed(GLFW_KEY_ENTER))
+                {
+                    std::string normalizedWorldName;
+                    if (!WorldManager::validateWorldName(
+                            createWorldName, normalizedWorldName))
+                    {
+                        statusMessage = "INVALID WORLD NAME";
+                    }
+                    else if (WorldManager::isValidWorld(normalizedWorldName))
+                    {
+                        statusMessage = "WORLD ALREADY EXISTS";
+                    }
+                    else
+                    {
+                        const int worldSeed = generateRandomWorldSeed();
+                        if (WorldManager::createWorld(normalizedWorldName, worldSeed))
+                        {
+                            selectedWorldName = normalizedWorldName;
+                            worldChosen = true;
+                            std::cout << "[WORLD] Selected new world: "
+                                      << selectedWorldName << std::endl;
+                            std::cout << "[WORLD] Generated random seed: "
+                                      << worldSeed << std::endl;
+                        }
+                        else
+                        {
+                            statusMessage = "FAILED TO CREATE WORLD";
+                        }
+                    }
+                }
+                break;
+            }
+
+            case MenuState::ConfirmDelete:
+            {
+                if (input.isKeyJustPressed(GLFW_KEY_N) ||
+                    input.isKeyJustPressed(GLFW_KEY_ESCAPE))
+                {
+                    pendingDeleteWorldName.clear();
+                    statusMessage.clear();
+                    state = MenuState::WorldSelect;
+                }
+                else if (input.isKeyJustPressed(GLFW_KEY_Y))
+                {
+                    if (WorldManager::deleteWorld(pendingDeleteWorldName))
+                    {
+                        statusMessage = "WORLD DELETED";
+                    }
+                    else
+                    {
+                        statusMessage = "FAILED TO DELETE WORLD";
+                    }
+
+                    pendingDeleteWorldName.clear();
+                    refreshWorlds();
+                    state = MenuState::WorldSelect;
+                }
+                break;
+            }
+        }
+
+        if (worldChosen)
+        {
+            break;
+        }
+
+        renderer.clear();
+
+        if (state == MenuState::MainMenu)
+        {
+            renderer.renderMenuScreen(
+                "MAIN MENU", {"SINGLE PLAYER"}, 0, "ENTER SELECT");
+        }
+        else if (state == MenuState::WorldSelect)
+        {
+            std::vector<std::string> visibleWorldNames;
+            if (worlds.empty())
+            {
+                visibleWorldNames.push_back("NO WORLDS FOUND");
+            }
+            else
+            {
+                const std::size_t endIndex = std::min(
+                    worlds.size(), firstVisibleIndex + MENU_VISIBLE_WORLD_ROWS);
+                for (std::size_t index = firstVisibleIndex;
+                     index < endIndex;
+                     ++index)
+                {
+                    visibleWorldNames.push_back(worlds[index].name);
+                }
+            }
+
+            const int visibleSelection = worlds.empty()
+                ? -1
+                : static_cast<int>(selectedIndex - firstVisibleIndex);
+            const std::string displayedStatus = statusMessage.empty()
+                ? (worlds.empty()
+                       ? "N: NEW WORLD  ESC: BACK"
+                       : "N: NEW WORLD  ENTER: LOAD  BACKSPACE: DELETE  ESC: BACK")
+                : statusMessage;
+            renderer.renderMenuScreen(
+                "SINGLE PLAYER",
+                visibleWorldNames,
+                visibleSelection,
+                displayedStatus,
+                worlds.size(),
+                firstVisibleIndex);
+        }
+        else if (state == MenuState::CreateWorld)
+        {
+            const std::string displayedStatus = statusMessage.empty()
+                ? "BACKSPACE: DELETE  ENTER: CREATE  ESC: BACK"
+                : statusMessage;
+            renderer.renderMenuScreen(
+                "CREATE WORLD",
+                {"NAME: " + createWorldName},
+                0,
+                displayedStatus);
+        }
+        else
+        {
+            renderer.renderMenuScreen(
+                "DELETE WORLD?",
+                {pendingDeleteWorldName},
+                0,
+                "Y: DELETE  N: CANCEL  ESC: CANCEL");
+        }
+
+        window.swapBuffers();
+
+        // The gameplay loop is intentionally uncapped, but a static menu does
+        // not need to consume a full CPU core while waiting for keyboard input.
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));
+    }
+
+    if (!worldChosen)
+    {
+        return false;
+    }
+
+    // Restore first-person input before the unchanged gameplay setup begins.
+    input.setCursorCaptured(true);
+    return true;
+}
+} // namespace
+
+// =============================================================================
 // Main Entry Point
 // =============================================================================
 
@@ -575,17 +940,6 @@ int main()
         return -1;
     }
 
-    // Render one static frame to exercise the real menu drawing path while
-    // the existing console world selector remains authoritative. A future
-    // milestone will replace this preview with an interactive window loop.
-    renderer.clear();
-    renderer.renderMenuScreen(
-        "MAIN MENU",
-        {"SINGLE PLAYER", "NEW WORLD", "Test World_1-2"},
-        0,
-        "MENU RENDER PREVIEW");
-    window->swapBuffers();
-
     // =========================================================================
     // World Discovery & Selection
     // =========================================================================
@@ -594,196 +948,11 @@ int main()
     // =========================================================================
 
     std::string selectedWorldName;
-    bool worldSelected = false;
-
-    while (!worldSelected)
+    if (!runWorldSelectionMenu(
+            *window, inputManager, renderer, selectedWorldName))
     {
-        std::cout << std::endl;
-        std::cout << "==========================================" << std::endl;
-        std::cout << "  Available Worlds" << std::endl;
-        std::cout << "==========================================" << std::endl;
-
-        std::vector<WorldInfo> availableWorlds = WorldManager::getAvailableWorlds();
-
-        if (availableWorlds.empty())
-        {
-            std::cout << "  (No worlds found)" << std::endl;
-            std::cout << "==========================================" << std::endl;
-            std::cout << std::endl;
-
-            // No worlds exist — must create one
-            std::cout << "[WORLD] No worlds found. Creating a new world..." << std::endl;
-            std::cout << std::endl;
-
-            // Prompt for world name
-            std::cout << "Enter world name: " << std::endl;
-            std::cout << "> ";
-            std::string newWorldName;
-            std::getline(std::cin, newWorldName);
-
-            // Trim whitespace
-            newWorldName.erase(0, newWorldName.find_first_not_of(" \t\r\n"));
-            newWorldName.erase(newWorldName.find_last_not_of(" \t\r\n") + 1);
-
-            if (newWorldName.empty())
-            {
-                newWorldName = DEFAULT_WORLD_NAME;
-            }
-
-            // Prompt for seed
-            std::cout << "Enter seed (leave blank for random): " << std::endl;
-            std::cout << "> ";
-            std::string seedInput;
-            std::getline(std::cin, seedInput);
-
-            int worldSeed;
-            if (seedInput.empty())
-            {
-                // Generate a random seed
-                std::random_device rd;
-                std::mt19937 gen(rd());
-                std::uniform_int_distribution<int> dist(1, 2147483647);
-                worldSeed = dist(gen);
-                std::cout << "[WORLD] Generated random seed: " << worldSeed << std::endl;
-            }
-            else
-            {
-                worldSeed = std::stoi(seedInput);
-            }
-
-            // Create the world
-            if (WorldManager::createWorld(newWorldName, worldSeed))
-            {
-                selectedWorldName = newWorldName;
-                worldSelected = true;
-                std::cout << "[WORLD] Selected world: " << selectedWorldName << std::endl;
-                std::cout << "[WORLD] Seed: " << worldSeed << std::endl;
-                std::cout << "[WORLD] Save path: saves/" << selectedWorldName << std::endl;
-            }
-            else
-            {
-                std::cout << "[WORLD] Failed to create world. Exiting." << std::endl;
-                return -1;
-            }
-        }
-        else
-        {
-            // Display available worlds
-            for (size_t i = 0; i < availableWorlds.size(); ++i)
-            {
-                const auto& w = availableWorlds[i];
-                std::cout << "  [" << i << "] " << w.name
-                          << " (seed: " << w.seed << ")" << std::endl;
-            }
-            std::cout << "==========================================" << std::endl;
-            std::cout << std::endl;
-
-            // Show "Create New World" option
-            std::cout << "  [N] Create New World" << std::endl;
-            std::cout << std::endl;
-
-            // Prompt for selection
-            std::cout << "Select world index: " << std::endl;
-            std::cout << "> ";
-            std::string input;
-            std::getline(std::cin, input);
-
-            // Trim whitespace
-            input.erase(0, input.find_first_not_of(" \t\r\n"));
-            input.erase(input.find_last_not_of(" \t\r\n") + 1);
-
-            if (input.empty())
-            {
-                // Default to first world
-                selectedWorldName = availableWorlds[0].name;
-                worldSelected = true;
-            }
-            else if (input == "N" || input == "n")
-            {
-                // Create a new world
-                std::cout << std::endl;
-                std::cout << "Enter world name: " << std::endl;
-                std::cout << "> ";
-                std::string newWorldName;
-                std::getline(std::cin, newWorldName);
-
-                // Trim whitespace
-                newWorldName.erase(0, newWorldName.find_first_not_of(" \t\r\n"));
-                newWorldName.erase(newWorldName.find_last_not_of(" \t\r\n") + 1);
-
-                if (newWorldName.empty())
-                {
-                    newWorldName = DEFAULT_WORLD_NAME;
-                }
-
-                // Check if world already exists
-                if (WorldManager::isValidWorld(newWorldName))
-                {
-                    std::cout << "[WORLD] World \"" << newWorldName << "\" already exists." << std::endl;
-                    continue;  // Return to selection
-                }
-
-                // Prompt for seed
-                std::cout << "Enter seed (leave blank for random): " << std::endl;
-                std::cout << "> ";
-                std::string seedInput;
-                std::getline(std::cin, seedInput);
-
-                int worldSeed;
-                if (seedInput.empty())
-                {
-                    // Generate a random seed
-                    std::random_device rd;
-                    std::mt19937 gen(rd());
-                    std::uniform_int_distribution<int> dist(1, 2147483647);
-                    worldSeed = dist(gen);
-                    std::cout << "[WORLD] Generated random seed: " << worldSeed << std::endl;
-                }
-                else
-                {
-                    worldSeed = std::stoi(seedInput);
-                }
-
-                // Create the world
-                if (WorldManager::createWorld(newWorldName, worldSeed))
-                {
-                    selectedWorldName = newWorldName;
-                    worldSelected = true;
-                    std::cout << "[WORLD] Selected world: " << selectedWorldName << std::endl;
-                    std::cout << "[WORLD] Seed: " << worldSeed << std::endl;
-                    std::cout << "[WORLD] Save path: saves/" << selectedWorldName << std::endl;
-                }
-                else
-                {
-                    std::cout << "[WORLD] Failed to create world. Returning to selection." << std::endl;
-                    continue;
-                }
-            }
-            else
-            {
-                // Try to parse as a number (world index)
-                try
-                {
-                    size_t index = static_cast<size_t>(std::stoi(input));
-                    if (index < availableWorlds.size())
-                    {
-                        selectedWorldName = availableWorlds[index].name;
-                        worldSelected = true;
-                        std::cout << "[WORLD] Selected world: " << selectedWorldName << std::endl;
-                        std::cout << "[WORLD] Seed: " << availableWorlds[index].seed << std::endl;
-                        std::cout << "[WORLD] Save path: saves/" << selectedWorldName << std::endl;
-                    }
-                    else
-                    {
-                        std::cout << "[WORLD] Invalid index. Please try again." << std::endl;
-                    }
-                }
-                catch (const std::exception&)
-                {
-                    std::cout << "[WORLD] Invalid input. Please enter a number or 'N'." << std::endl;
-                }
-            }
-        }
+        // Closing the GLFW window from any menu state is a normal clean exit.
+        return 0;
     }
 
     // Reload the selected world's metadata after selection. This gives both

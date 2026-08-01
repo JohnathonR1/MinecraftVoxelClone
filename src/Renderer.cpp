@@ -449,7 +449,9 @@ void Renderer::clear()
 void Renderer::renderMenuScreen(const std::string& title,
                                 const std::vector<std::string>& rows,
                                 int selectedRow,
-                                const std::string& statusMessage)
+                                const std::string& statusMessage,
+                                std::size_t totalRowCount,
+                                std::size_t firstVisibleRow)
 {
     if (m_overlayShader == 0 || m_menuVAO == 0 || m_menuVBO == 0)
     {
@@ -528,11 +530,14 @@ void Renderer::renderMenuScreen(const std::string& title,
                      static_cast<GLsizei>(vertices.size() / UI_VERTEX_COMPONENTS));
     };
 
-    constexpr float PANEL_TOP = 0.78f;
-    constexpr float PANEL_BOTTOM = -0.78f;
-    constexpr float PANEL_HORIZONTAL_MARGIN = 0.08f;
-    const float panelHalfWidth = std::min(
-        0.82f, std::max(0.30f, aspect - PANEL_HORIZONTAL_MARGIN));
+    // Use nearly the full aspect-aware viewport while retaining a narrow blue
+    // frame. Because these values are projection units rather than pixels, the
+    // panel remains proportional when the window or framebuffer is resized.
+    constexpr float PANEL_TOP = 0.92f;
+    constexpr float PANEL_BOTTOM = -0.92f;
+    constexpr float PANEL_HORIZONTAL_MARGIN = 0.07f;
+    const float panelHalfWidth =
+        std::max(0.30f, aspect - PANEL_HORIZONTAL_MARGIN);
     const float panelLeft = -panelHalfWidth;
     const float panelRight = panelHalfWidth;
     const float panelInnerWidth = panelRight - panelLeft - 0.18f;
@@ -550,10 +555,10 @@ void Renderer::renderMenuScreen(const std::string& title,
     drawBatch(vertices, glm::vec4(0.07f, 0.09f, 0.13f, 0.93f));
 
     constexpr std::size_t MAX_VISIBLE_ROWS = 5;
-    constexpr float FIRST_ROW_TOP = 0.33f;
-    constexpr float ROW_HEIGHT = 0.16f;
-    constexpr float ROW_STEP = 0.19f;
-    constexpr float ROW_SIDE_MARGIN = 0.09f;
+    constexpr float FIRST_ROW_TOP = 0.42f;
+    constexpr float ROW_HEIGHT = 0.17f;
+    constexpr float ROW_STEP = 0.20f;
+    constexpr float ROW_SIDE_MARGIN = 0.12f;
     const std::size_t visibleRowCount = std::min(rows.size(), MAX_VISIBLE_ROWS);
 
     // Draw every normal row in one gray batch, then draw the selected row in
@@ -569,6 +574,45 @@ void Renderer::renderMenuScreen(const std::string& title,
                           rowTop - ROW_HEIGHT);
     }
     drawBatch(vertices, glm::vec4(0.14f, 0.16f, 0.20f, 0.88f));
+
+    // The caller supplies the full list size because Renderer receives only
+    // the five visible labels. The thumb size shows how much of the list is
+    // visible, while its position follows the first visible row.
+    if (visibleRowCount > 0 && totalRowCount > visibleRowCount)
+    {
+        constexpr float SCROLLBAR_WIDTH = 0.025f;
+        const float trackRight = panelRight - 0.045f;
+        const float trackLeft = trackRight - SCROLLBAR_WIDTH;
+        const float trackTop = FIRST_ROW_TOP;
+        const float trackBottom =
+            FIRST_ROW_TOP - static_cast<float>(visibleRowCount - 1) * ROW_STEP -
+            ROW_HEIGHT;
+        const float trackHeight = trackTop - trackBottom;
+
+        vertices.clear();
+        appendUIRectangle(
+            vertices, trackLeft, trackTop, trackRight, trackBottom);
+        drawBatch(vertices, glm::vec4(0.20f, 0.23f, 0.29f, 0.95f));
+
+        const float visibleFraction = static_cast<float>(visibleRowCount) /
+                                      static_cast<float>(totalRowCount);
+        const float thumbHeight = std::max(0.10f, trackHeight * visibleFraction);
+        const std::size_t maximumFirstVisible = totalRowCount - visibleRowCount;
+        const float scrollProgress = maximumFirstVisible > 0
+            ? static_cast<float>(std::min(firstVisibleRow, maximumFirstVisible)) /
+                  static_cast<float>(maximumFirstVisible)
+            : 0.0f;
+        const float thumbTop =
+            trackTop - scrollProgress * (trackHeight - thumbHeight);
+
+        vertices.clear();
+        appendUIRectangle(vertices,
+                          trackLeft,
+                          thumbTop,
+                          trackRight,
+                          thumbTop - thumbHeight);
+        drawBatch(vertices, glm::vec4(0.64f, 0.76f, 0.92f, 1.0f));
+    }
 
     if (selectedRow >= 0 &&
         static_cast<std::size_t>(selectedRow) < visibleRowCount)
@@ -589,7 +633,7 @@ void Renderer::renderMenuScreen(const std::string& title,
         title, TITLE_PIXEL_SIZE, panelInnerWidth);
     const float titleLeft = -measureBitmapText(fittedTitle, TITLE_PIXEL_SIZE) * 0.5f;
     vertices.clear();
-    appendBitmapText(vertices, fittedTitle, titleLeft, 0.68f, TITLE_PIXEL_SIZE);
+    appendBitmapText(vertices, fittedTitle, titleLeft, 0.80f, TITLE_PIXEL_SIZE);
     drawBatch(vertices, glm::vec4(0.96f, 0.90f, 0.65f, 1.0f));
 
     constexpr float ROW_PIXEL_SIZE = 0.0145f;
@@ -601,9 +645,11 @@ void Renderer::renderMenuScreen(const std::string& title,
         const float textTop = rowTop - (ROW_HEIGHT - textHeight) * 0.5f;
         const std::string fittedRow = fitBitmapText(
             rows[rowIndex], ROW_PIXEL_SIZE, panelInnerWidth - 0.08f);
+        const float textLeft =
+            -measureBitmapText(fittedRow, ROW_PIXEL_SIZE) * 0.5f;
         appendBitmapText(vertices,
                          fittedRow,
-                         panelLeft + ROW_SIDE_MARGIN + 0.04f,
+                         textLeft,
                          textTop,
                          ROW_PIXEL_SIZE);
     }
@@ -611,7 +657,7 @@ void Renderer::renderMenuScreen(const std::string& title,
 
     if (!statusMessage.empty())
     {
-        constexpr float STATUS_PIXEL_SIZE = 0.0115f;
+        constexpr float STATUS_PIXEL_SIZE = 0.0095f;
         const std::string fittedStatus = fitBitmapText(
             statusMessage, STATUS_PIXEL_SIZE, panelInnerWidth);
         const float statusLeft =
@@ -620,7 +666,7 @@ void Renderer::renderMenuScreen(const std::string& title,
         appendBitmapText(vertices,
                          fittedStatus,
                          statusLeft,
-                         -0.65f,
+                         -0.80f,
                          STATUS_PIXEL_SIZE);
         drawBatch(vertices, glm::vec4(0.68f, 0.73f, 0.82f, 1.0f));
     }

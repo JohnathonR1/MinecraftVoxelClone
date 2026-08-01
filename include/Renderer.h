@@ -211,11 +211,16 @@ public:
      * @param rows          Option labels to display, up to five visible rows.
      * @param selectedRow   Zero-based highlighted row, or an invalid index for none.
      * @param statusMessage Optional message displayed along the panel bottom.
+     * @param totalRowCount Total rows in the full list. When this is larger
+     *                      than rows.size(), a proportional scrollbar appears.
+     * @param firstVisibleRow Index of rows[0] in the full scrollable list.
      */
     void renderMenuScreen(const std::string& title,
                           const std::vector<std::string>& rows,
                           int selectedRow,
-                          const std::string& statusMessage = "");
+                          const std::string& statusMessage = "",
+                          std::size_t totalRowCount = 0,
+                          std::size_t firstVisibleRow = 0);
 
     /**
      * @brief Render statistics overlay in the top-left corner of the screen.

@@ -180,6 +180,15 @@ bool InputManager::isKeyJustReleased(int key) const
     return !m_keys[key] && m_keysPrev[key];
 }
 
+std::vector<unsigned int> InputManager::consumeTypedCharacters()
+{
+    // Swapping with an empty vector both returns the pending text and clears
+    // the queue, which guarantees every typed character is consumed once.
+    std::vector<unsigned int> typedCharacters;
+    typedCharacters.swap(m_typedCharacters);
+    return typedCharacters;
+}
+
 glm::vec2 InputManager::getMousePosition() const
 {
     return glm::vec2(static_cast<float>(m_mouseX), static_cast<float>(m_mouseY));
@@ -297,6 +306,9 @@ void InputManager::setupCallbacks()
     // Register the key callback
     glfwSetKeyCallback(m_window, keyCallback);
 
+    // Register the separate text callback used by editable menu fields.
+    glfwSetCharCallback(m_window, characterCallback);
+
     // Register the cursor position callback
     glfwSetCursorPosCallback(m_window, mousePositionCallback);
 
@@ -332,6 +344,17 @@ void InputManager::keyCallback(GLFWwindow* window, int key, int /*scancode*/, in
     // need to handle key repeat events or other callback-specific behavior).
     (void)key;
     (void)action;
+}
+
+void InputManager::characterCallback(GLFWwindow* window, unsigned int codepoint)
+{
+    InputManager* input = static_cast<InputManager*>(glfwGetWindowUserPointer(window));
+    if (input == nullptr) return;
+
+    // Validation belongs to the screen that owns the text field. InputManager
+    // records the code point without deciding which characters a world name,
+    // chat box, or another future text field should allow.
+    input->m_typedCharacters.push_back(codepoint);
 }
 
 void InputManager::mousePositionCallback(GLFWwindow* window, double xpos, double ypos)

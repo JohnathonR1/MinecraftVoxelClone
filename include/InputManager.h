@@ -48,6 +48,8 @@ struct GLFWwindow;
 // Include GLM for vector types used in the public interface
 #include <glm/glm.hpp>
 
+#include <vector>
+
 /**
  * @class InputManager
  * @brief Centralized input handling system.
@@ -178,6 +180,17 @@ public:
     float consumeScrollOffset() { float v = m_scrollOffset; m_scrollOffset = 0.0f; return v; }
 
     /**
+     * @brief Consume text characters received since the previous call.
+     *
+     * GLFW reports text separately from physical key presses so Shift,
+     * Caps Lock, and keyboard layouts are handled correctly. The returned
+     * Unicode code points are removed from the internal queue exactly once.
+     *
+     * @return Characters typed since the queue was last consumed.
+     */
+    std::vector<unsigned int> consumeTypedCharacters();
+
+    /**
      * @brief Called when the window gains or loses focus.
      *
      * When the window loses focus, the cursor is automatically released
@@ -211,6 +224,17 @@ private:
      * @param mods   Bit field describing which modifier keys were held.
      */
     static void keyCallback(GLFWwindow* window, int key, int scancode, int action, int mods);
+
+    /**
+     * @brief Static GLFW text character callback.
+     *
+     * Called for printable text input. Physical controls such as Enter,
+     * Escape, and Backspace continue to use the normal key-state API.
+     *
+     * @param window    The window that received the text.
+     * @param codepoint Unicode code point produced by the keyboard layout.
+     */
+    static void characterCallback(GLFWwindow* window, unsigned int codepoint);
 
     /**
      * @brief Static GLFW cursor position callback.
@@ -265,6 +289,10 @@ private:
     // Keyboard state arrays (GLFW supports up to GLFW_KEY_LAST keys)
     bool m_keys[512];               ///< Current key state (true = pressed this frame)
     bool m_keysPrev[512];           ///< Previous frame key state (for edge detection)
+
+    // Text entered through GLFW's character callback. Menu code consumes this
+    // queue once per frame so characters cannot leak into a later text field.
+    std::vector<unsigned int> m_typedCharacters;
 
     // Mouse state
     double m_mouseX;                ///< Current mouse X position (updated by callback)
